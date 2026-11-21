@@ -12,7 +12,7 @@
     },
     "name": {
       "type": "string",
-      "description": "Unique plugin package name matching package.json (e.g., '@weavetab/plugin-github', 'wt-choas').",
+      "description": "Unique plugin package name matching package.json (e.g., '@weavetab/plugin-github', 'weavetab-plugin-example').",
       "pattern": "^(?:@[a-z0-9-*~][a-z0-9-*._~]*/)?[a-z0-9-~][a-z0-9-._~]*$"
     },
     "displayName": {
@@ -36,6 +36,10 @@
     "banner": {
       "type": "string",
       "description": "Relative path or URL to the plugin header banner."
+    },
+    "readme": {
+      "type": "string",
+      "description": "Relative path to README markdown file (default: 'README.md')."
     },
     "links": {
       "type": "object",
@@ -70,6 +74,14 @@
         {
           "type": "object",
           "properties": {
+            "desktop": {
+              "type": "object",
+              "description": "Permission to discover and inspect Electron desktop applications.",
+              "properties": {
+                "apps": { "type": "array", "items": { "type": "string" } },
+                "reason": { "type": "string" }
+              }
+            },
             "config": {
               "type": "object",
               "properties": {
@@ -174,17 +186,18 @@
         {
           "type": "array",
           "items": { "type": "string" },
-          "description": "Legacy array format for permissions (e.g. ['browser.evaluate', 'browser.navigate'])."
+          "description": "Legacy array format for permissions (e.g. ['cdp.evaluate', 'tools.add', 'commands', 'prompts', 'resources', 'hooks.onBeforeAction'])."
         }
       ]
     },
     "middleware": {
       "type": "object",
-      "description": "Enterprise middleware interceptor hooks declared by the plugin.",
+      "description": "Lifecycle and interceptor hooks declared by the plugin.",
       "properties": {
         "onBeforeAction": { "type": "boolean" },
         "onAfterAction": { "type": "boolean" },
-        "onDOMMutation": { "type": "boolean" }
+        "onDOMMutation": { "type": "boolean" },
+        "onPageNavigate": { "type": "boolean" }
       }
     },
     "tools": {
@@ -198,7 +211,8 @@
           "description": { "type": "string" },
           "parameters": { "type": "object" },
           "inputSchema": { "type": "object" },
-          "schema": { "type": "object" }
+          "schema": { "type": "object" },
+          "requiresSession": { "type": "boolean" }
         }
       }
     },
@@ -226,7 +240,8 @@
         "type": "object",
         "required": ["name"],
         "properties": {
-          "name": { "type": "string" },
+          "name": { "type": "string", "pattern": "^[a-z0-9][a-z0-9_-]{0,63}$" },
+          "title": { "type": "string" },
           "description": { "type": "string" },
           "arguments": {
             "oneOf": [
@@ -245,6 +260,7 @@
         "required": ["name"],
         "properties": {
           "name": { "type": "string" },
+          "title": { "type": "string" },
           "uri": { "type": "string" },
           "uriTemplate": { "type": "string" },
           "description": { "type": "string" },

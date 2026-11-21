@@ -47,13 +47,20 @@ export default definePlugin({
 
           // 2. Update HUD status badge in top-right corner
           await ctx.extension.setHudState(session, {
-            status: "active",
-            badgeText: "Visual Audit",
+            action: "Visual Audit",
+            badge: "Visual Audit",
             badgeColor: "#3b82f6",
           });
 
-          // 3. Inject custom CSS outline animation
-          await ctx.extension.injectCss(
+          // 3. Optionally mount an in-page floating status panel
+          await ctx.extension.mountPanel(session, {
+            title: "Visual Audit",
+            text: `Inspecting ${args.selector}`,
+            position: "bottom-right",
+          });
+
+          // 4. Inject custom CSS outline animation (injectCss alias also supported)
+          await ctx.extension.injectStyles(
             session,
             `
             ${args.selector} {
@@ -87,7 +94,12 @@ Thought bubbles render in the browser viewport, showing the user what the AI age
 
 ## 3. Manifest Permissions
 
-Consuming visual extension APIs requires the `extension` permission block:
+Consuming visual extension APIs requires the `extension` permission block in `weavetab.json`:
+
+- `extension.hud`: required for `showThought` and `clearThought` (also accepted for `setHudState` and plain-text `mountPanel`).
+- `extension.overlay`: required for `hideOverlay`, `restoreOverlay`, and plain-text `mountPanel` / `clearPanel` (also accepted for `setHudState`).
+- `extension.styles`: required for `injectStyles` and `injectCss`.
+- `extension.scripts`: required for `injectScript` and for passing raw `html` to `mountPanel`.
 
 ```json
 {

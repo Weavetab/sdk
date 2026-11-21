@@ -148,12 +148,17 @@ When called without a command name (`weavetab plugin use <pkg>`), the CLI prints
 ## 5. Command Execution Context
 
 Command handlers receive a `PluginCommandContext` containing:
-- `ctx.name`: The plugin package name.
-- `ctx.version`: The plugin version.
+- `ctx.args`: Raw positional CLI argument strings.
+- `ctx.flags`: Parsed CLI flag values.
 - `ctx.config`: The active plugin configuration.
-- `ctx.storage`: The sandboxed storage API (`get`, `set`, `list`, `getJson`, `setJson`).
+- `ctx.storage`: The sandboxed storage API (`get`, `set`, `delete`, `list`, `getJSON`, `setJSON`, `getPath`, `setWithExpiry`, `getWithExpiry`, `remember`, `pruneExpired`, `clear`).
+- `ctx.extension`: Extension HUD/overlay bridge (`showThought`, `setHudState`, `mountPanel`, `clearPanel`, `injectStyles`, `injectCss`, etc.).
+- `ctx.desktop`: Desktop Electron app discovery client (`listApps`, `getApp`, `getTargets`).
+- `ctx.memory`: Persistent site profiles and workflow pattern memory (when available).
 - `ctx.logger`: The scoped logger.
-- `ctx.tab`: Optional lightweight tab client (if Chrome is running).
+- `ctx.tab`: Optional lightweight tab client (if browser/app CDP session is available).
+- `ctx.session`: Active CDP session (populated when `requiresSession: true`).
+- `ctx.getSession`: Lazy helper returning an active CDP session when needed.
 
 ---
 

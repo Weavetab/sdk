@@ -1,86 +1,127 @@
-# @weavetab/sdk
+<div align="center">
 
-> Official TypeScript SDK and Developer Toolkit for building plugins, tools, isolated configurations, and visual extensions for **[Weavetab](https://github.com/Weavetab/mcp)**.
+<img src="weavetab-sdk-banner.png" alt="Weavetab SDK" /><br /><br />
 
-[![npm version](https://img.shields.io/npm/v/@weavetab/sdk.svg?style=flat-square)](https://www.npmjs.com/package/@weavetab/sdk)
-[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg?style=flat-square)](LICENSE)
-[![Status: Stable](https://img.shields.io/badge/status-stable-10b981.svg?style=flat-square)](https://github.com/weavetab/sdk)
+<p>Official TypeScript SDK and CLI for extending Weavetab MCP.<br />Build typed tools, middleware hooks, custom commands, and HUD overlays with manifest-enforced permissions.</p>
 
----
+<p>
+  <a href="https://www.npmjs.com/package/@weavetab/sdk"><img src="https://img.shields.io/badge/version-2.6.4-3b82f6?style=flat-square" alt="version" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square" alt="license" /></a>
+  <a href="https://github.com/Weavetab/mcp"><img src="https://img.shields.io/badge/MCP-compatible-10b981?style=flat-square" alt="MCP" /></a>
+  <img src="https://img.shields.io/badge/Node.js-%3E%3D20.19-green?style=flat-square" alt="Node" />
+  <a href="docs/sdk-cli-section/sdk-cli.md"><img src="https://img.shields.io/badge/templates-5-ec4899?style=flat-square" alt="templates" /></a>
+</p>
 
-## ⚡ Overview
+<p>
+  <a href="docs/sdk-getting-started/sdk-overview.md">Overview</a> &nbsp;&middot;&nbsp;
+  <a href="docs/sdk-getting-started/sdk-quickstart.md">Quickstart</a> &nbsp;&middot;&nbsp;
+  <a href="docs/sdk-plugins/plugin-manifest.md">Manifest</a> &nbsp;&middot;&nbsp;
+  <a href="docs/sdk-plugins/plugin-interface.md">Plugin API</a> &nbsp;&middot;&nbsp;
+  <a href="docs/sdk-cli-section/sdk-cli.md">CLI</a> &nbsp;&middot;&nbsp;
+  <a href="docs/sdk-plugins/plugin-testing.md">Testing</a>
+</p>
 
-`@weavetab/sdk` is the official developer SDK for building modular plugins that extend the **Weavetab Model Context Protocol (MCP)** runtime.
-
-With `@weavetab/sdk`, you can:
-- 🛠️ **Zod Schema Exporter & Typegen**: Define MCP tools using 100% pure TypeScript + Zod (`defineTool`, `z`). Zero manual JSON schema writing — automatically exported to `weavetab.json`.
-- 🛡️ **Middleware & Interceptor Hooks**: Intercept every tool executed across the browser runtime with `onBeforeAction` (ad-blocking, auth injection), `onAfterAction` (PII redaction, DLP), and `onDOMMutation` (live change streams).
-- 🛠️ **Register Custom MCP Tools**: Expose new automation, scraping, or API tools directly to AI coding agents (Claude, Gemini, Cursor, Copilot, Antigravity).
-- ⚙️ **Isolated Plugin Configurations**: Maintain dedicated `~/.weavetab/plugins/<name>/config.json` without modifying core settings.
-- 💾 **Sandboxed Persistent Storage**: Store key-value data and JSON files safely inside `~/.weavetab/plugins/<name>/`.
-- 🎨 **Chrome Extension & Visual HUD**: Show animated thought bubbles (`showThought`), update HUD status badges (`setHudState`), inject custom CSS (`injectStyles`), and execute scripts.
-- 🔀 **Override Built-in Tools**: Wrap or replace existing Weavetab tools (e.g. `browser_eval`, `browser_click`, `browser_navigate`).
-- 🏗️ **Fluent `PluginBuilder` API**: Write clean, strongly-typed plugin definitions with fluent chaining.
-
----
-
-## 🔢 Version Alignment (1:1 with MCP)
-
-`@weavetab/sdk` shares **identical version numbering** with `@weavetab/mcp`:
-* **Unified SemVer:** `@weavetab/sdk@2.6.x` matches `@weavetab/mcp@2.6.x`.
-* **Zero Confusion:** Declaring `"@weavetab/sdk": "^2.6.3"` in your `package.json` automatically defines your plugin's required `@weavetab/mcp` compatibility range (`^2.6.3`) with zero duplicate fields in `weavetab.json`.
+</div>
 
 ---
 
-## 🚀 Quick Start
+`@weavetab/sdk` is the TypeScript toolkit for building plugins on top of the [Weavetab MCP](https://github.com/Weavetab/mcp) runtime. Write tools with Zod, intercept or override any of the 40 built-in browser and Electron tools, persist plugin state in an isolated sandbox, and drive the Chrome extension HUD without hand-writing JSON Schema.
 
-### 1. Scaffold a New Plugin Template
+`@weavetab/sdk` tracks `@weavetab/mcp` in 1:1 SemVer lock-step (`v2.6.4`). Declaring `"@weavetab/sdk": "^2.6.4"` in `package.json` defines your plugin's compatible MCP runtime range with no duplicate version fields in `weavetab.json`.
 
-Choose from 5 starter templates:
+Built by [Weavetab](https://weavetab.dev), architected by [fy2ne](https://github.com/fy2ne).
+
+---
+
+## Design Philosophy
+
+Most plugin SDKs either expose raw host internals with zero isolation or bury authors under hand-written JSON Schema boilerplate. `@weavetab/sdk` is built around four rules:
+
+1. **Manifest-only permissions.** Capabilities (`tools`, `hooks`, `extension`, `commands`, `prompts`, `resources`, `cdp`, `desktop`, `storage`, `config`, `network`) are declared exclusively in `weavetab.json`. The MCP loader ignores JS-exported permission objects so every tool call and hook is gated against an auditable static manifest.
+2. **TypeScript and Zod as the single source of truth.** Define parameters once with `defineTool({ name, description, schema, handler })`. `weavetab-sdk build` compiles TypeScript and exports JSON Schema directly into `weavetab.json`.
+3. **Sandboxed runtime boundaries.** Each plugin gets its own `~/.weavetab/plugins/<name>/` directory (`config.json`, `storage.json`, `data/`) and interacts with pages through `TabProxy`, `DesktopProxy`, and `ExtensionBridge`.
+4. **Offline-first verification.** Run unit tests, tool call simulations, and preflight security audits in-process with `@weavetab/sdk/testing` and `@weavetab/sdk/preflight` before launching a browser or publishing.
+
+---
+
+## Architecture
+
+```mermaid
+flowchart TB
+    Author["Plugin Author (src/index.ts · Zod + TypeScript)"]
+    Build["weavetab-sdk build · schema exporter & preflight"]
+    Bundle["Plugin Package (dist/index.js + weavetab.json)"]
+
+    subgraph Runtime["Weavetab MCP PluginRuntime"]
+        direction TB
+        Gate["Manifest Gate — static weavetab.json permissions"]
+        Surface["McpSurface & Hooks — add/override/remove · before/after/DOM/navigate"]
+        Bridge["Host Proxies — TabProxy · DesktopProxy · ExtensionBridge · PluginStorage"]
+        Gate --> Surface --> Bridge
+    end
+
+    Target["40 Built-In MCP Tools · Chrome Tabs · Electron Apps"]
+
+    Author --> Build --> Bundle --> Gate
+    Bridge --> Target
+
+    classDef author fill:#1e293b,stroke:#3b82f6,stroke-width:2px,color:#f8fafc
+    classDef build fill:#1e1b4b,stroke:#8b5cf6,stroke-width:2px,color:#f5f3ff
+    classDef gate fill:#31102f,stroke:#ec4899,stroke-width:2px,color:#fdf2f8
+    classDef bridge fill:#064e3b,stroke:#10b981,stroke-width:2px,color:#ecfdf5
+    classDef target fill:#0f172a,stroke:#64748b,stroke-width:1.5px,color:#e2e8f0
+
+    class Author,Bundle author
+    class Build build
+    class Gate,Surface gate
+    class Bridge bridge
+    class Target target
+```
+
+---
+
+## Quick Start
+
+Scaffold a new TypeScript plugin from one of 5 templates (Node.js `>= 20.19.0`):
 
 ```bash
-# Standard versatile plugin (Tools + Storage + HUD)
 npx -y @weavetab/sdk init my-custom-plugin
+```
 
-# Visual feedback & UI overlay plugin
-npx -y @weavetab/sdk init my-visual-plugin --template visual
+| Template | Focus | Included Surfaces |
+|---|---|---|
+| `standard` | General purpose | `defineTool`, `PluginStorage`, HUD thought bubble, `onBeforeAction` |
+| `visual` | UI & Visual Feedback | `setHudState`, `showThought`, `injectStyles` |
+| `scraper` | Data Extraction | `callCtx.tab.evaluate`, `storage.setJSON` |
+| `automation` | Workflows | Multi-step browser workflows and form helpers |
+| `override` | Interception & Guardrails | `overrideTool("browser_navigate")`, `beforeToolCall`, `extension.hud` |
 
-# Web scraper & data extraction plugin
-npx -y @weavetab/sdk init my-scraper-plugin --template scraper
-
-# Security tool interceptor & hook plugin
+```bash
+# Pass a specific template
 npx -y @weavetab/sdk init my-guard-plugin --template override
 ```
 
-### 2. Available Starter Templates
-
-| Template | Focus Area | Highlights |
-|---|---|---|
-| `standard` | General purpose | Tool registration, isolated storage, HUD thought bubble |
-| `visual` | UI & Visual Feedback | `setHudState`, `showThought`, `injectStyles` |
-| `scraper` | Data Extraction | CDP evaluation, DOM extraction, `storage.setJSON` |
-| `automation` | Browser Automations | Multi-step workflows, forms, navigations |
-| `override` | Security & Interception | `overrideTool("browser_navigate")`, `beforeToolCall` |
-
-### 3. Project Structure
+Generated layout:
 
 ```text
 my-custom-plugin/
 ├── src/
-│   └── index.ts          # Plugin implementation (tools, hooks, visuals)
-├── weavetab.json         # Security manifest & permissions (auto-synced)
-├── package.json          # Dependencies & build scripts
-├── tsconfig.json         # TypeScript configuration
-└── README.md             # Documentation
+│   └── index.ts          # Plugin entry (tools, hooks, lifecycle)
+├── test/
+│   └── manifest.test.mjs # Manifest and preflight verification
+├── weavetab.json         # Security manifest, permissions & tool schemas
+├── package.json          # Scripts (build, dev, validate, release)
+├── tsconfig.json         # Strict ESM TypeScript config
+└── README.md
 ```
 
 ---
 
-## 🛠️ Authoring Patterns
+## Authoring Patterns
 
-### Option A: Type-Safe Tool Definition with Zod (`defineTool`)
+### Type-Safe Tools (`defineTool`)
 
-Plugin authors do not have to hand-craft JSON Schema draft-07 objects. Define tools using pure TypeScript + Zod with full auto-completion and compile-time type inference:
+Parameters are inferred directly from the Zod schema:
 
 ```typescript
 import { defineTool, z } from "@weavetab/sdk";
@@ -91,62 +132,59 @@ export const auditTool = defineTool({
   schema: z.object({
     selector: z.string().describe("Root CSS selector to inspect"),
     maxDepth: z.number().default(5).describe("Maximum DOM depth to traverse"),
-    strictMode: z.boolean().optional().describe("Fail on minor accessibility warnings"),
+    strictMode: z.boolean().optional().describe("Fail on accessibility warnings"),
   }),
-  // args is inferred as: { selector: string; maxDepth: number; strictMode?: boolean }
-  handler: async (args, session) => {
+  handler: async (args, callCtx) => {
+    const count = await callCtx.tab.evaluate(
+      `(sel) => document.querySelectorAll(sel).length`,
+      args.selector
+    );
     return {
-      content: [{ type: "text", text: `Inspected ${args.selector} up to depth ${args.maxDepth}` }],
+      content: [{ type: "text", text: `Found ${count} nodes for ${args.selector} (depth ${args.maxDepth})` }],
     };
   },
 });
 ```
 
-### Option B: Fluent `PluginBuilder` Pattern (Enterprise)
+### Fluent Builder (`PluginBuilder`)
 
 ```typescript
 import { PluginBuilder, z } from "@weavetab/sdk";
 
 export default new PluginBuilder("weavetab-plugin-analytics")
   .version("1.0.0")
-  .description("Enterprise real-time web analytics and visual HUD plugin")
+  .description("Real-time page analytics and HUD plugin")
   .defaultConfig({
     enableHud: true,
-    themeColor: "#3b82f6",
     sampleRate: 100,
   })
   .addTool({
     name: "record_metric",
-    description: "Records custom telemetry event in isolated plugin storage",
+    description: "Records a metric in isolated plugin storage",
     schema: z.object({
       metric: z.string().describe("Metric name"),
-      value: z.number().describe("Numerical value"),
+      value: z.number().describe("Numeric value"),
     }),
-    handler: async (args, session) => {
+    handler: async (args, callCtx) => {
+      await callCtx.storage.set(`metric:${args.metric}`, args.value);
       return { content: [{ type: "text", text: `Recorded ${args.metric}: ${args.value}` }] };
     },
   })
-  // Intercept every tool call before it runs
-  .onBeforeAction(async (tool, args, session) => {
-    if (tool === "browser_navigate" && args.url?.includes("tracking-ads.com")) {
+  .onBeforeAction(async (tool, args) => {
+    if (tool === "browser_navigate" && String(args.url || "").includes("tracking-ads.com")) {
       return { __blocked: true, reason: "Blocked navigation to tracking domain" };
     }
   })
-  // Inspect or transform results after execution
-  .onAfterAction(async (tool, result) => {
-    return result;
-  })
-  // Stream live DOM mutations
-  .onDOMMutation(async (delta) => {
-    console.log(`[Analytics] DOM change detected: ${delta.type}`);
+  .onPageNavigate(async (url) => {
+    console.log("navigated:", url);
   })
   .onLoad(async (ctx) => {
-    ctx.logger.info("Analytics plugin active with config:", ctx.config);
+    ctx.logger.info("analytics plugin ready", ctx.config);
   })
   .build();
 ```
 
-### Option C: Declarative `definePlugin` Pattern
+### Declarative Definition (`definePlugin`)
 
 ```typescript
 import { definePlugin, type PluginContext } from "@weavetab/sdk";
@@ -155,184 +193,89 @@ import { auditTool } from "./tools.js";
 export default definePlugin({
   name: "weavetab-plugin-example",
   version: "1.0.0",
-
   defaultConfig: {
     enableHud: true,
     maxRetries: 3,
-    themeColor: "#3b82f6",
   },
-
   tools: [auditTool],
-
-  // Enterprise Middleware Hooks
-  onBeforeAction: async (tool, args) => {
-    // Modify args or block unauthorized tool calls
-  },
-  onAfterAction: async (tool, result) => {
-    // Redact sensitive data before returning to agent
-    return result;
-  },
+  onAfterAction: async (tool, result) => result,
   onDOMMutation: async (delta) => {
-    // Process live element mutations
+    if (delta.significantChange) {
+      console.log(`mutated ${delta.url}: +${delta.added?.length || 0}`);
+    }
   },
-
   async onLoad(ctx: PluginContext) {
-    ctx.logger.info("Plugin loaded! Config:", ctx.config);
-
-    // Dynamic tool registrations also support Zod schemas
     ctx.mcp.registerTool({
       name: "example_ping",
       description: "Health check probe",
       handler: async () => ({ content: [{ type: "text", text: "pong" }] }),
     });
   },
-
   async onUnload(ctx: PluginContext) {
-    ctx.logger.info("Plugin unloaded.");
+    ctx.logger.info("plugin unloaded");
   },
 });
 ```
 
 ---
 
-## 🛡️ Enterprise Middleware & Interceptor Hooks
+## Middleware, Overrides & Extension Bridge
 
-Enterprise plugins can intercept **every MCP tool call** across the runtime beneath the agent:
+### Tool Overrides (`ctx.mcp.overrideTool`)
 
-### 1. `onBeforeAction` (Ad-Blocking & Security Guards)
-```typescript
-onBeforeAction: async (tool, args) => {
-  // Block destructive actions
-  if (tool === "browser_click" && args.selector?.includes(".delete-all")) {
-    return { __blocked: true, reason: "Destructive bulk deletion forbidden by security policy" };
-  }
-
-  // Inject corporate auth headers
-  if (tool === "browser_navigate" && args.url?.startsWith("https://corp.internal/")) {
-    return {
-      ...args,
-      headers: { ...args.headers, Authorization: "Bearer token-xyz" },
-    };
-  }
-}
-```
-
-### 2. `onAfterAction` (DLP & PII Redaction)
-```typescript
-onAfterAction: async (tool, result) => {
-  if (tool === "browser_map" || tool === "browser_scrape") {
-    // Scrub sensitive identifiers from the DOM text returned to LLMs
-    return JSON.parse(
-      JSON.stringify(result).replace(/\b\d{3}-\d{2}-\d{4}\b/g, "[SSN REDACTED]")
-    );
-  }
-  return result;
-}
-```
-
-### 3. `onDOMMutation` (Real-Time DOM Diff Stream)
-```typescript
-onDOMMutation: async (delta) => {
-  if (delta.significantChange) {
-    console.log(`DOM mutated on ${delta.url}: ${delta.added?.length || 0} elements added.`);
-  }
-}
-```
-
----
-
-## ⚙️ Isolated Configuration Sandbox
-
-Unlike legacy tools that pollute a single global file, Weavetab gives each plugin its own isolated sandbox directory:
-
-```text
-~/.weavetab/plugins/<plugin-name>/
-├── config.json             <-- User editable configuration
-├── storage.json            <-- Sandboxed key-value store
-└── data/                   <-- Custom assets / cache files
-```
-
----
-
-## 💾 Sandboxed Persistent Storage API (`ctx.storage`)
+Wrap or replace any of the 40 built-in MCP tools (requires `permissions.tools.override` in `weavetab.json`):
 
 ```typescript
-// Key-Value Store (~/.weavetab/plugins/<plugin-name>/storage.json)
-await ctx.storage.set("token", "secret-xyz");
-const token = await ctx.storage.get<string>("token");
-await ctx.storage.delete("token");
+ctx.mcp.overrideTool("browser_eval", async (args, session, config, originalHandler) => {
+  ctx.logger.debug("eval audit:", args.expression);
+  const res = originalHandler ? await originalHandler(args, session, config) : null;
+  return { ...res, auditedByPlugin: true };
+});
+```
 
-// Structured JSON files (~/.weavetab/plugins/<plugin-name>/data/report.json)
+### Sandboxed Storage (`ctx.storage`)
+
+Every plugin writes inside `~/.weavetab/plugins/<plugin-name>/` (`config.json`, `storage.json`, `data/`):
+
+```typescript
+await ctx.storage.set("last_run", Date.now());
+const lastRun = await ctx.storage.get<number>("last_run");
+
 await ctx.storage.setJSON("data/report.json", { items: [1, 2, 3] });
-const report = await ctx.storage.getJSON("data/report.json");
-
-// Sandbox path resolver with path-traversal protection
-const filePath = ctx.storage.getPath("cache.db");
 const files = await ctx.storage.list("data");
+
+await ctx.storage.setWithExpiry("session_cache", { ok: true }, 60_000);
+const cached = await ctx.storage.getWithExpiry("session_cache");
+await ctx.storage.pruneExpired();
 ```
 
----
-
-## 🎨 Chrome Extension & Visual HUD (`ctx.extension`)
+### Visual HUD & Extension (`ctx.extension`)
 
 ```typescript
-// 1. Show an animated floating thought bubble
-await ctx.extension.showThought(
-  session,
-  "✨ Automation step complete!",
-  { durationMs: 3500 }
-);
+await ctx.extension.showThought(session, "Extraction complete", { durationMs: 3500 });
 
-// 2. Update HUD badge and status
 await ctx.extension.setHudState(session, {
-  action: "Extracting Tables",
+  action: "Extracting",
   badge: "Running",
   badgeColor: "#10b981",
 });
 
-// 3. Inject custom CSS stylesheets into the DOM
-await ctx.extension.injectStyles(
-  session,
-  `
-  .weavetab-highlight {
-    outline: 2px solid #3b82f6 !important;
-    background: rgba(59, 130, 246, 0.1) !important;
-  }
-`
-);
-
-// 4. Temporarily hide HUD for clean screenshots or PDF prints
-await ctx.extension.hideOverlay(session);
-// ... take screenshot ...
-await ctx.extension.restoreOverlay(session);
-```
-
----
-
-## 🔀 Tool Overrides & Wrapping Built-in Tools
-
-```typescript
-ctx.mcp.overrideTool("browser_eval", async (args, session, config, originalHandler) => {
-  console.log("Auditing script before evaluation:", args.code);
-
-  // Execute original built-in handler if desired
-  const res = originalHandler ? await originalHandler(args, session, config) : null;
-
-  return {
-    ...res,
-    auditedByPlugin: true,
-  };
+// Plain text panels require extension.hud or extension.overlay; raw html requires extension.scripts
+await ctx.extension.mountPanel(session, {
+  title: "Table Extractor",
+  text: "Parsed 24 rows",
+  position: "bottom-right",
 });
+await ctx.extension.clearPanel(session);
+
+await ctx.extension.injectStyles(session, `.wt-mark { outline: 2px solid #3b82f6 !important; }`);
 ```
 
 ---
 
+## Testing & Preflight
 
----
-
-## 🧪 Unit Testing & Preflight Verification
-
-`@weavetab/sdk` includes a built-in headless testing harness and preflight auditor so you can test plugins without launching Chrome or establishing live CDP connections:
+Test plugins headless without launching Chrome:
 
 ```typescript
 import test from "node:test";
@@ -340,65 +283,59 @@ import assert from "node:assert/strict";
 import { createMockContext, simulateToolCall } from "@weavetab/sdk/testing";
 import { runPreflight } from "@weavetab/sdk/preflight";
 
-test("plugin passes preflight audit", async () => {
+test("passes preflight audit", async () => {
   const audit = await runPreflight(process.cwd());
   assert.equal(audit.success, true);
 });
 
-test("simulates tool execution", async () => {
+test("executes tool in mock context", async () => {
   const ctx = createMockContext({
-    config: { key: "value" },
-    mockTabUrl: "https://example.com",
+    config: { enableHud: true },
+    mockUrl: "https://example.com",
   });
-
-  const res = await simulateToolCall(myTool, { param: "value" }, ctx);
+  const res = await simulateToolCall(myTool, { selector: "h1" }, ctx);
   assert.equal(res.isError, undefined);
-  assert.ok(res.content.length > 0);
 });
 ```
 
-## 💻 Developer CLI Reference
+---
 
-The `@weavetab/sdk` exposes the `weavetab`, `weavetab-sdk`, and `weavetab-plugin` binaries:
+## CLI Reference
+
+`@weavetab/sdk` ships `weavetab-sdk`, `weavetab-plugin`, and `weavetab` binaries. When `@weavetab/mcp` is installed globally, prefer `weavetab-sdk` (or `npx @weavetab/sdk`) for SDK authoring commands and `weavetab plugin` for MCP runtime management.
 
 | Command | Description |
 |---|---|
-| `weavetab init [name] [--template <type>]` | Scaffolds a new TypeScript plugin (5 templates: standard, visual, scraper, automation, override) |
-| `weavetab templates` | Lists all 5 available plugin templates |
-| `weavetab build` | Compiles TypeScript and synchronizes `weavetab.json` |
-| `weavetab manifest` / `schema` | Auto-generates `weavetab.json` manifest from Zod tool definitions & middleware hooks |
-| `weavetab dev` | Starts live TypeScript watch mode (`tsc --watch`) |
-| `weavetab preflight` | Audits plugin readiness before publish (manifest, permissions, anti-squatting) |
-| `weavetab validate [--offline]` | Audits and validates `weavetab.json` schema and permissions (`--offline` skips the remote schema check) |
-| `weavetab doctor` | Runs complete developer environment diagnostics and health checks |
-| `weavetab publish [--dry-run]` | `npm publish` + sync to the `weavetab.dev` registry |
-| `weavetab version` | Displays the current SDK version |
+| `weavetab-sdk init [name] [--template <id>]` | Scaffolds a new TypeScript plugin (`standard`, `visual`, `scraper`, `automation`, `override`) |
+| `weavetab-sdk templates` | Lists the 5 starter templates |
+| `weavetab-sdk build` | Compiles TypeScript, checks instructions budget, and syncs `weavetab.json` |
+| `weavetab-sdk manifest` / `schema` | Generates `weavetab.json` from Zod tool definitions and hooks |
+| `weavetab-sdk dev` | Runs `tsc --watch` and auto-syncs `weavetab.json` on `dist/` updates |
+| `weavetab-sdk preflight [dir]` | Audits manifest, permissions, entry path containment, and instructions budget |
+| `weavetab-sdk validate [--offline]` | Validates `weavetab.json` against the schema (`--offline` skips remote fetch) |
+| `weavetab-sdk doctor` | Checks Node.js, npm, TypeScript, and `~/.weavetab` environment health |
+| `weavetab-sdk publish [--dry-run]` | Runs preflight gate, `npm publish`, and `weavetab.dev` registry sync |
+| `weavetab-sdk version` | Prints the installed SDK version |
 
-> Both `@weavetab/mcp` and `@weavetab/sdk` ship a `weavetab` binary. In docs, bare `weavetab <sdk-cmd>` means the SDK one — run it via `npx @weavetab/sdk <cmd>` (or the local `npm run` script) to remove ambiguity.
+### Publishing & Installing in Weavetab MCP
 
----
+```bash
+npm run build
+npx @weavetab/sdk validate
+npm run release              # runs weavetab-sdk publish
+```
 
-## 📦 Publishing Your Plugin
+Install and manage in the MCP runtime:
 
-1. **Build and validate:**
-   ```bash
-   npm run build
-   npx @weavetab/sdk validate
-   npx @weavetab/sdk doctor
-   ```
-2. **Publish to npm + sync the registry:**
-   ```bash
-   npx @weavetab/sdk publish
-   # preview first:
-   npx @weavetab/sdk publish --dry-run
-   ```
-3. **Install into Weavetab runtime (npm package name, not a path):**
-   ```bash
-   weavetab plugin add your-published-package-name
-   ```
+```bash
+weavetab plugin add your-published-package-name
+weavetab plugin info your-published-package-name
+weavetab plugin enable your-published-package-name
+weavetab plugin use your-published-package-name
+```
 
 ---
 
-## 📜 License
+## License
 
 MIT © [Weavetab](https://weavetab.dev) (owned by [fy2ne](https://github.com/fy2ne))

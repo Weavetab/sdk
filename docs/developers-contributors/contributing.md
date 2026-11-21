@@ -46,9 +46,9 @@ We prevent duplicate efforts and collisions by letting contributors claim open i
    ```bash
    npm test
    ```
-3. **Verify Anti-Drift**:
+3. **Build & Verify** (also run `npm run verify` when touching `MCP/`):
    ```bash
-   npm run verify
+   npm run build && npm test
    ```
 4. **Hard Line-Budget Gate (+500 Lines)**:
    - PR additions must not exceed **+500 lines** of functional code (excluding lockfiles, compiled bundles, and fixtures).

@@ -1,6 +1,6 @@
 {
   "name": "@weavetab/sdk",
-  "version": "2.6.3",
+  "version": "2.6.4",
   "description": "Official TypeScript SDK for developing Weavetab plugins and tools.",
   "author": {
     "name": "Weavetab",
@@ -51,6 +51,7 @@
     "dist",
     "schema",
     "README.md",
+    "weavetab-sdk-banner.png",
     "LICENSE"
   ],
   "scripts": {

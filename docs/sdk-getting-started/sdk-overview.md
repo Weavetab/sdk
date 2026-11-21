@@ -4,7 +4,6 @@ description: "Architecture, runtime contracts, and core primitives for authoring
 product: sdk
 section: sdk-getting-started
 order: 1
-badge: new
 icon: Boxes
 slug: sdk-overview
 ---
@@ -28,9 +27,9 @@ Weavetab adheres to a strict Tri-Package Version Lock-Step standard. The core MC
 ┌─────────────────────────────────────────────────────────────┐
 │                      Weavetab Ecosystem                     │
 ├──────────────────────────────┬──────────────────────────────┤
-│  @weavetab/mcp (v2.6.3)      │  Core MCP server & runtime   │
-│  @weavetab/sdk (v2.6.3)      │  Developer authoring toolkit │
-│  @weavetab/skills (v2.6.3)   │  Operational agent recipes   │
+│  @weavetab/mcp (v2.6.4)      │  Core MCP server & runtime   │
+│  @weavetab/sdk (v2.6.4)      │  Developer authoring toolkit │
+│  @weavetab/skills (v2.6.4)   │  Operational agent recipes   │
 └──────────────────────────────┴──────────────────────────────┘
 ```
 
@@ -44,13 +43,13 @@ Add the SDK as a dependency in your plugin repository:
 
 ```bash
 # npm
-npm install @weavetab/sdk@^2.6.3
+npm install @weavetab/sdk@^2.6.4
 
 # pnpm
-pnpm add @weavetab/sdk@^2.6.3
+pnpm add @weavetab/sdk@^2.6.4
 
 # bun
-bun add @weavetab/sdk@^2.6.3
+bun add @weavetab/sdk@^2.6.4
 ```
 
 ---
@@ -64,15 +63,19 @@ bun add @weavetab/sdk@^2.6.3
 | **`/` Prompt** | `definePrompt()` | Chatbot Slash Commands | `permissions.prompts.add` |
 | **`@` Resource**| `defineResource()` | Dynamic Context Injection | `permissions.resources.add` |
 | **Visual HUD** | `ctx.extension.showThought()` | Live Browser Viewport | `permissions.extension.hud` |
-| **Lifecycle Hook** | `onBeforeAction()`, `onAfterAction()` | Execution Interceptor | `permissions.hooks` |
-| **DOM Stream** | `onDOMMutation()` | Real-time DOM Observer | `permissions.hooks.onDOMMutation` |
+| **Visual Panel** | `ctx.extension.mountPanel()` | Live Browser Viewport | `permissions.extension.overlay` (or `hud`; raw `html` requires `scripts`) |
+| **Lifecycle Hook** | `onBeforeAction`, `onAfterAction`, `onPageNavigate` | Execution Interceptor | `permissions.hooks` |
+| **DOM Stream** | `onDOMMutation` | Real-time DOM Observer | `permissions.hooks.onDOMMutation` |
+| **Active Tab** | `ctx.tab` (`TabProxy`) | CDP Tab Evaluation | `permissions.cdp.evaluate` |
+| **Desktop Apps** | `ctx.desktop` (`DesktopProxy`) | Electron App Discovery | `permissions.desktop.apps` |
+| **Site Memory** | `ctx.memory` | Site Profiles & Patterns | Read/write via runtime |
 | **Sandboxed Store**| `ctx.storage` | `~/.weavetab/plugins/<name>/`| `permissions.config` |
 
 ---
 
 ## Security & Permission Model
 
-Weavetab plugins run locally under a zero-privilege security model. Every capability a plugin consumes must be explicitly declared in its `weavetab.json` manifest with a human-readable `reason`:
+Weavetab plugins run locally under a zero-privilege security model. Permissions are **manifest-only**: every capability a plugin consumes must be declared in `weavetab.json` with a human-readable `reason` (permissions exported from JS code are ignored by the runtime):
 
 ```json
 {
@@ -113,7 +116,7 @@ To prevent context window degradation, the SDK enforces a strict agent `instruct
 ┌─────────────────────────────────────────────────────────────┐
 │             Agent Instructions Context Budget               │
 ├──────────────────────────────┬──────────────────────────────┤
-│  Minimum Characters          │  10 chars (when provided)    │
+│  Minimum Characters          │  20 chars                    │
 │  Maximum Characters          │  3,200 chars                 │
 │  Maximum Lines               │  80 lines                    │
 │  Enforcement Points          │  init, build, validate,      │
@@ -132,5 +135,5 @@ The preflight auditor in `weavetab preflight` and `weavetab publish` evaluates `
 | **Role** | Execution host, CDP connector, RPC dispatcher | Authoring framework, CLI build tools, testing harness |
 | **Primary Audience**| AI assistants, automation engineers, end users | Plugin creators, system integrators |
 | **Runtime Scope** | In-process daemon, stdio / WebSocket transport | Library imported by plugin packages |
-| **Built-in Tools** | 41 core tools (`browser_click`, `browser_fill`, etc.) | None (supplies tool builder contracts) |
+| **Built-in Tools** | 40 core tools (`browser_click`, `browser_fill`, etc.) | None (supplies tool builder contracts) |
 | **Configuration** | `~/.weavetab/config.json` | `weavetab.json` & `package.json` in plugin root |

@@ -10,13 +10,13 @@ slug: sdk-quickstart
 
 # Plugin Developer Quickstart
 
-Build and verify a production-ready Weavetab plugin in under two minutes.
+Scaffold, build, test, and verify a Weavetab plugin.
 
 ---
 
 ## 1. Scaffold the Project
 
-Run the SDK interactive scaffolding tool:
+Run the SDK scaffolding tool (requires Node.js `>= 20.19.0`):
 
 ```bash
 npx @weavetab/sdk init my-weavetab-plugin
@@ -30,8 +30,8 @@ The CLI creates a preconfigured project with TypeScript strict mode, Zod validat
 my-weavetab-plugin/
 ├── src/
 │   └── index.ts          # Plugin entrypoint (tools, commands, utilities)
-├── tests/
-│   └── index.test.ts     # Offline test harness using @weavetab/sdk/testing
+├── test/
+│   └── manifest.test.mjs # Offline smoke test using node:test
 ├── weavetab.json         # Manifest declaring tools, commands, instructions, and permissions
 ├── package.json          # Dependencies & build scripts
 ├── tsconfig.json         # Strict TypeScript configuration
@@ -81,16 +81,20 @@ export default definePlugin({
             throw new Error("Active browser tab required.");
           }
 
-          // Evaluate script in the tab context
-          const data = await session.evaluate(`(() => {
-            const get = (sel) => document.querySelector(sel)?.getAttribute('content') || null;
-            return {
-              title: document.title,
-              description: get('meta[name="description"]') || get('meta[property="og:description"]'),
-              ogImage: get('meta[property="og:image"]'),
-              canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || window.location.href,
-            };
-          })()`);
+          // Evaluate script in the CDP session context
+          const evalRes = await session.Runtime.evaluate({
+            expression: `(() => {
+              const get = (sel) => document.querySelector(sel)?.getAttribute('content') || null;
+              return {
+                title: document.title,
+                description: get('meta[name="description"]') || get('meta[property="og:description"]'),
+                ogImage: get('meta[property="og:image"]'),
+                canonical: document.querySelector('link[rel="canonical"]')?.getAttribute('href') || window.location.href,
+              };
+            })()`,
+            returnByValue: true,
+          });
+          const data = evalRes.result?.value || {};
 
           // Show in-browser HUD thought bubble
           await ctx.extension.showThought(session, `Extracted metadata for ${data.title}`);
@@ -177,8 +181,7 @@ Grant the necessary permissions in your manifest:
 {
   "$schema": "https://weavetab.dev/schema/plugin.json",
   "name": "my-weavetab-plugin",
-  "version": "1.0.0",
-  "description": "Production plugin demonstrating tools, CLI commands, and utilities",
+  "description": "Plugin demonstrating tools, CLI commands, and utilities",
   "entry": "dist/index.js",
   "instructions": "Extracts OpenGraph, title, and meta descriptions from active browser tab. Run extract_metadata after page navigation completes.",
   "defaultConfig": {
@@ -218,7 +221,7 @@ Grant the necessary permissions in your manifest:
 
 ## 4. Declare Agent Instructions
 
-Instructions can be declared directly in `weavetab.json` under `"instructions": string` (max 3,200 characters) or passed to `definePlugin({ instructions })`. No separate `AGENTS.md` file is needed:
+Declare instructions directly in `weavetab.json` under `"instructions": string` (20 to 3,200 characters, max 80 lines) or pass them to `definePlugin({ instructions })` so `weavetab build` syncs them into `weavetab.json`:
 
 ```json
 {
@@ -250,15 +253,18 @@ npm test
 
 ## 6. Test with Weavetab CLI
 
-Test your plugin directly in the terminal before publishing:
+Install your local plugin into the Weavetab runtime and invoke it from the terminal before publishing:
 
 ```bash
+# Link or add your local plugin directory
+weavetab plugin add .
+
 # Inspect registered tools, commands, utilities, and instructions
-weavetab plugin use .
+weavetab plugin use my-weavetab-plugin
 
 # Execute your CLI command
-weavetab plugin use . check-config --json
+weavetab plugin use my-weavetab-plugin check-config --json
 
 # Read the agent instructions
-weavetab plugin use . instructions
+weavetab plugin use my-weavetab-plugin instructions
 ```

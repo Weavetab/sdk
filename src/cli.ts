@@ -1,16 +1,10 @@
 #!/usr/bin/env node
-/**
- * @weavetab/sdk CLI
- * Enterprise developer CLI for scaffolding, building, watching, and validating Weavetab plugins.
- *
- * Copyright (c) 2026 fy2ne. Licensed under the MIT License.
- */
-
 import fs from "node:fs";
+import os from "node:os";
 import path from "node:path";
-import { execSync, spawn } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
-import { pathToFileURL } from "node:url";
+import { fileURLToPath, pathToFileURL } from "node:url";
 import { exportManifest } from "./schema/exporter.js";
 import {
   runPreflight,
@@ -38,6 +32,50 @@ const SCHEMA_FALLBACK_URL =
 const REGISTRY_URL = "https://weavetab.dev/api/registry/verified.json";
 const DOCS_URL = "https://weavetab.dev/docs";
 
+const PKG_NAME_RE = /^(?:@[a-z0-9-*~][a-z0-9-*._~]*\/)?[a-z0-9-~][a-z0-9-._~]*$/;
+const PROMPT_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const BLOCKED_RESOURCE_SCHEMES = new Set(["weavetab", "file", "http", "https", "data", "javascript"]);
+
+function hasPermFlag(perms: any, category: "tools" | "commands" | "prompts" | "resources"): boolean {
+  if (!perms) return false;
+  if (Array.isArray(perms)) {
+    return perms.includes(category) || perms.includes(`${category}.add`);
+  }
+  return perms[category]?.add === true;
+}
+
+function resolveLocalTsc(cwd: string): string | null {
+  const candidates = [
+    path.join(cwd, "node_modules", "typescript", "bin", "tsc"),
+    path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..", "node_modules", "typescript", "bin", "tsc"),
+  ];
+  for (const c of candidates) {
+    if (fs.existsSync(c)) return c;
+  }
+  return null;
+}
+
+function runTscSync(cwd: string): boolean {
+  const localTsc = resolveLocalTsc(cwd);
+  if (localTsc) {
+    const res = spawnSync(process.execPath, [localTsc], { cwd, stdio: "inherit" });
+    return res.status === 0;
+  }
+  const isWin = process.platform === "win32";
+  const res = isWin
+    ? spawnSync("cmd.exe", ["/d", "/s", "/c", "npx.cmd", "tsc"], { cwd, stdio: "inherit" })
+    : spawnSync("npx", ["tsc"], { cwd, stdio: "inherit" });
+  return res.status === 0;
+}
+
+function runNpmPublishSync(cwd: string): boolean {
+  const isWin = process.platform === "win32";
+  const res = isWin
+    ? spawnSync("cmd.exe", ["/d", "/s", "/c", "npm.cmd", "publish"], { cwd, stdio: "inherit" })
+    : spawnSync("npm", ["publish"], { cwd, stdio: "inherit" });
+  return res.status === 0;
+}
+
 const args = process.argv.slice(2);
 const command = args[0] ? args[0].toLowerCase() : "";
 
@@ -53,16 +91,16 @@ function printHelp(): void {
   printBanner();
   console.log(`
 \x1b[1mUSAGE:\x1b[0m
-  $ weavetab <command> [options]
+  $ weavetab-sdk <command> [options]
   $ npx @weavetab/sdk <command> [options]
 
 \x1b[1mDEVELOPER COMMANDS:\x1b[0m
-  \x1b[32minit\x1b[0m [name]            Scaffold a new enterprise TypeScript plugin project
+  \x1b[32minit\x1b[0m [name]            Scaffold a new TypeScript plugin project
   \x1b[32mbuild\x1b[0m                  Compile TypeScript, verify instructions budget, and sync weavetab.json
-  \x1b[32mmanifest\x1b[0m (or schema)   Auto-generate MCP manifest & JSON schemas from Zod tools/commands
-  \x1b[32mdev\x1b[0m                    Start live TypeScript watch mode with manifest auto-sync
+  \x1b[32mmanifest\x1b[0m (or schema)   Export MCP manifest & JSON schemas from Zod tools/commands
+  \x1b[32mdev\x1b[0m                    Start TypeScript watch mode with manifest auto-sync
   \x1b[32mvalidate\x1b[0m [--offline]   Validate manifest schema, instructions budget, and permissions
-  \x1b[32mpreflight\x1b[0m              Run complete pre-publish verification suite
+  \x1b[32mpreflight\x1b[0m [dir]        Run pre-publish verification checks
   \x1b[32mdoctor\x1b[0m                 Run environment diagnostics and verify plugin health
   \x1b[32mpublish\x1b[0m [--dry-run]    Run preflight gate + npm publish + sync to weavetab.dev registry
   \x1b[32mtemplates\x1b[0m              List all 5 available plugin templates
@@ -70,10 +108,10 @@ function printHelp(): void {
   \x1b[32mhelp\x1b[0m                   Display this help screen
 
 \x1b[1mTEMPLATE OPTIONS (for 'init'):\x1b[0m
-  \x1b[36m--template standard\x1b[0m    Default versatile plugin (Tools + CLI Commands + Storage + HUD)
+  \x1b[36m--template standard\x1b[0m    Default plugin (Tools + CLI Commands + Storage + HUD)
   \x1b[36m--template visual\x1b[0m      Visual feedback & UI overlay plugin (HUD, badges, DOM styles)
   \x1b[36m--template scraper\x1b[0m     Data extraction & DOM scraper with sandboxed JSON storage
-  \x1b[36m--template automation\x1b[0m  High-speed multi-step browser automation workflow
+  \x1b[36m--template automation\x1b[0m  Multi-step browser automation workflow
   \x1b[36m--template override\x1b[0m    Built-in tool interceptor & lifecycle hook wrapper
 
 \x1b[1mDOCUMENTATION & REGISTRY:\x1b[0m
@@ -84,15 +122,11 @@ function printHelp(): void {
 `);
 }
 
-// ---------------------------------------------------------------------------
-// TEMPLATES DEFINITION — 5 first-class professional scaffolds
-// ---------------------------------------------------------------------------
-
 export const TEMPLATE_CATALOG: Array<{ id: string; label: string; description: string }> = [
-  { id: "standard", label: "Standard", description: "Versatile plugin (Tools + CLI Commands + Storage + HUD)" },
+  { id: "standard", label: "Standard", description: "Default plugin (Tools + CLI Commands + Storage + HUD)" },
   { id: "visual", label: "Visual", description: "Visual feedback & UI overlay (HUD, badges, DOM styles)" },
   { id: "scraper", label: "Scraper", description: "Data extraction & DOM scraper with sandboxed JSON storage" },
-  { id: "automation", label: "Automation", description: "High-speed multi-step browser automation workflow" },
+  { id: "automation", label: "Automation", description: "Multi-step browser automation workflow" },
   { id: "override", label: "Override", description: "Built-in tool interceptor & lifecycle hook wrapper" },
 ];
 
@@ -128,7 +162,7 @@ CLI Commands:
         },
         perms: {
           config: { read: true, write: true, reason: "Manages visual HUD preferences" },
-          extension: { hud: true, overlay: true, styles: true, scripts: true, reason: "Renders HUD badges and injects custom styles" },
+          extension: { hud: true, overlay: true, styles: true, reason: "Renders HUD badges and injects custom styles" },
           cdp: { evaluate: true, reason: "Applies visual DOM transforms in page" },
           tools: { add: true, reason: "Registers the highlight_elements tool" },
           commands: { add: true, reason: "Registers the badge CLI command for terminal HUD control" },
@@ -186,6 +220,7 @@ export default definePlugin({
         if (session) {
           await ctx.extension.showThought(session, \`Highlighting \${args.selector}\`, { durationMs: 3000 });
           await ctx.extension.setHudState(session, {
+            action: ctx.config.hudBadge,
             badge: ctx.config.hudBadge,
             badgeColor: ctx.config.badgeColor,
           });
@@ -284,20 +319,22 @@ export default definePlugin({
         rowSelector: z.string().describe("CSS selector for individual rows or cards"),
         limit: z.number().optional().describe("Max rows to extract"),
       },
-      handler: async (args: { rowSelector: string; limit?: number }, session: any) => {
+      handler: async (args: { rowSelector: string; limit?: number }, callCtx: any) => {
         const limit = args.limit || ctx.config.maxItems || 50;
 
-        let rows: any[] = [];
-        if (session) {
-          rows = await ctx.extension.injectScript(session, \`
-            (() => {
-              const elements = Array.from(document.querySelectorAll(\${JSON.stringify(args.rowSelector)})).slice(0, \${limit});
+        let rows: Array<{ text: string; html: string }> = [];
+        if (callCtx?.tab?.isAvailable()) {
+          rows = await callCtx.tab.evaluate(
+            (sel: string, max: number) => {
+              const elements = Array.from(document.querySelectorAll(sel)).slice(0, max);
               return elements.map((el) => ({
-                text: el.innerText.trim(),
+                text: (el as HTMLElement).innerText?.trim() || el.textContent?.trim() || "",
                 html: el.innerHTML.slice(0, 150),
               }));
-            })()
-          \`);
+            },
+            args.rowSelector,
+            limit
+          );
         }
 
         await ctx.storage.setJSON("scraped_data.json", { timestamp: Date.now(), count: rows.length, rows });
@@ -335,6 +372,7 @@ export default definePlugin({
         },
         perms: {
           config: { read: true, write: true, reason: "Manages tool interception configuration" },
+          extension: { hud: true, reason: "Shows HUD warning when a blocked URL is intercepted" },
           tools: { override: ["browser_navigate"], reason: "Secures browser navigation actions" },
           hooks: { onBeforeAction: true, reason: "Audits and filters every tool call" },
           commands: { add: true, reason: "Registers the blocklist CLI command to inspect blocked domains" },
@@ -505,10 +543,11 @@ export default definePlugin({
         },
         perms: {
           config: { read: true, write: true, reason: "Accesses isolated plugin preferences" },
-          extension: { hud: true, overlay: true, styles: true, scripts: true, reason: "Displays visual HUD feedback" },
+          extension: { hud: true, overlay: true, styles: true, reason: "Displays visual HUD feedback" },
           cdp: { evaluate: true, click: true, navigate: true, reason: "Executes automation in browser context" },
           tools: { add: true, reason: "Registers the example_action tool" },
           commands: { add: true, reason: "Registers the status CLI command for terminal inspection" },
+          hooks: { onBeforeAction: true, reason: "Logs tool invocations for debugging" },
         },
         tools: [
           {
@@ -632,6 +671,8 @@ async function runInit(): Promise<void> {
     if (args[i] === "--template" && args[i + 1]) {
       templateType = args[i + 1].toLowerCase();
       i++;
+    } else if (args[i].startsWith("--template=")) {
+      templateType = args[i].slice("--template=".length).toLowerCase();
     } else if (!targetName && !args[i].startsWith("-")) {
       targetName = args[i];
     }
@@ -673,17 +714,17 @@ async function runInit(): Promise<void> {
     type: "module",
     files: ["dist", "weavetab.json", "README.md"],
     scripts: {
-      build: "weavetab build",
-      dev: "weavetab dev",
-      validate: "weavetab validate",
-      preflight: "weavetab preflight",
-      prepublishOnly: "weavetab preflight",
-      doctor: "weavetab doctor",
-      publish: "weavetab publish",
+      build: "weavetab-sdk build",
+      dev: "weavetab-sdk dev",
+      validate: "weavetab-sdk validate",
+      preflight: "weavetab-sdk preflight",
+      prepublishOnly: "weavetab-sdk preflight",
+      doctor: "weavetab-sdk doctor",
+      release: "weavetab-sdk publish",
       test: "node --test test/*.test.mjs",
     },
     engines: {
-      node: ">=18.0.0",
+      node: ">=20.19.0",
     },
     keywords: ["weavetab", "weavetab-plugin", "mcp", "browser-automation", `weavetab-template-${templateType}`],
     dependencies: {
@@ -783,9 +824,9 @@ npm run doctor     # env + schema + registry reachability
 ## Publish
 
 \`\`\`bash
-npm run publish    # preflight gate + npm publish + sync to https://weavetab.dev/discover
+npm run release    # preflight gate + npm publish + sync to https://weavetab.dev/discover
 # dry run first:
-weavetab publish --dry-run
+weavetab-sdk publish --dry-run
 \`\`\`
 `;
   fs.writeFileSync(path.join(targetDir, "README.md"), readme);
@@ -844,6 +885,32 @@ describe("weavetab.json manifest & agent instructions budget", () => {
 // 2. BUILD COMMAND
 // ---------------------------------------------------------------------------
 
+async function syncManifestFromEntry(cwd: string, entryRel: string, existing: any): Promise<any> {
+  const entryAbs = path.resolve(cwd, entryRel);
+  if (!fs.existsSync(entryAbs)) return existing;
+  try {
+    const mod = await import(`${pathToFileURL(entryAbs).href}?t=${Date.now()}`);
+    const pluginDef = mod.default || mod.plugin || mod;
+    if (
+      pluginDef &&
+      (pluginDef.name ||
+        pluginDef.tools ||
+        pluginDef.commands ||
+        pluginDef.prompts ||
+        pluginDef.resources ||
+        pluginDef.onBeforeAction ||
+        pluginDef.onAfterAction ||
+        pluginDef.onDOMMutation ||
+        pluginDef.hooks)
+    ) {
+      return exportManifest(pluginDef, existing);
+    }
+  } catch {
+    // keep existing manifest when entry cannot be imported in build context
+  }
+  return existing;
+}
+
 async function runBuild(): Promise<void> {
   const cwd = process.cwd();
   console.log(`\n\x1b[36m[Weavetab SDK]\x1b[0m Building plugin in \x1b[1m${cwd}\x1b[0m...`);
@@ -854,20 +921,14 @@ async function runBuild(): Promise<void> {
     process.exit(1);
   }
 
-  // 1. Run tsc if tsconfig exists
   if (fs.existsSync(path.join(cwd, "tsconfig.json"))) {
-    try {
-      console.log(`  \x1b[34m→\x1b[0m Compiling TypeScript sources...`);
-      const isWin = process.platform === "win32";
-      const tscCmd = isWin ? "npx.cmd tsc" : "npx tsc";
-      execSync(tscCmd, { cwd, stdio: "inherit" });
-    } catch {
+    console.log(`  \x1b[34m→\x1b[0m Compiling TypeScript sources...`);
+    if (!runTscSync(cwd)) {
       console.error(`\x1b[31m[ERROR]\x1b[0m TypeScript compilation failed.`);
       process.exit(1);
     }
   }
 
-  // 2. Synchronize weavetab.json and export tool/command schemas
   const pkgJson = JSON.parse(fs.readFileSync(pkgPath, "utf-8"));
   const manifestPath = path.join(cwd, "weavetab.json");
   let manifest: any = {};
@@ -880,28 +941,8 @@ async function runBuild(): Promise<void> {
     }
   }
 
-  // Attempt to load compiled plugin module to extract Zod tools, commands, and hooks
-  const entryRel = pkgJson.main || manifest.entry || "dist/index.js";
-  const entryAbs = path.join(cwd, entryRel);
-  if (fs.existsSync(entryAbs)) {
-    try {
-      const mod = await import(pathToFileURL(entryAbs).href);
-      const pluginDef = mod.default || mod.plugin || mod;
-      if (
-        pluginDef &&
-        (pluginDef.name ||
-          pluginDef.tools ||
-          pluginDef.commands ||
-          pluginDef.onBeforeAction ||
-          pluginDef.onAfterAction ||
-          pluginDef.onDOMMutation)
-      ) {
-        manifest = exportManifest(pluginDef, manifest);
-      }
-    } catch {
-      // Fallback gracefully to existing manifest
-    }
-  }
+  const entryRel = manifest.entry || pkgJson.main || "dist/index.js";
+  manifest = await syncManifestFromEntry(cwd, entryRel, manifest);
 
   delete manifest.id;
   delete manifest.agentsMd;
@@ -918,54 +959,45 @@ async function runBuild(): Promise<void> {
   manifest.entry = entryRel;
 
   if (!manifest.permissions) {
-    manifest.permissions = {
-      config: {
-        read: true,
-        write: true,
-        reason: "Accesses isolated plugin preferences in ~/.weavetab/plugins/",
-      },
-      extension: {
-        hud: true,
-        reason: "Displays visual HUD feedback",
-      },
-      cdp: {
-        evaluate: true,
-        reason: "Executes automation actions in browser context",
-      },
-    };
+    manifest.permissions = {};
   }
 
-  // 3. Enforce instructions context budget (strictly in weavetab.json 'instructions')
   const agentSource = typeof manifest.instructions === "string" ? manifest.instructions.trim() : "";
   const sourceLabel = "manifest 'instructions'";
 
   if (!agentSource) {
     console.error(
-      `\x1b[31m[ERROR]\x1b[0m Missing agent instructions in ${cwd}. Every plugin must declare 'instructions' in weavetab.json teaching AI agents how to use its tools and commands.`
+      `\x1b[31m[ERROR]\x1b[0m Missing agent instructions in ${cwd}. Declare 'instructions' in weavetab.json.`
     );
     process.exit(1);
   }
   const instructionsAudit = auditInstructions(agentSource, sourceLabel);
   if (!instructionsAudit.valid) {
-    console.error(`\x1b[31m[ERROR]\x1b[0m ${sourceLabel} failed strict context budget verification:`);
+    console.error(`\x1b[31m[ERROR]\x1b[0m ${sourceLabel} failed context budget check:`);
     for (const err of instructionsAudit.errors) {
       console.error(`  \x1b[31m✖\x1b[0m ${err}`);
     }
     process.exit(1);
   }
 
-  // 4. Enforce permissions.commands gate if CLI commands are declared
-  if (Array.isArray(manifest.commands) && manifest.commands.length > 0) {
-    const perms = manifest.permissions;
-    const allowed =
-      (Array.isArray(perms) && (perms.includes("commands") || perms.includes("commands.add"))) ||
-      (perms && typeof perms === "object" && perms.commands?.add === true);
-    if (!allowed) {
-      console.error(
-        `\x1b[31m[ERROR]\x1b[0m Manifest declares ${manifest.commands.length} CLI command(s) in 'commands', but 'permissions.commands.add: true' (with a 'reason') is missing.`
-      );
-      process.exit(1);
+  const permErrors: string[] = [];
+  if (Array.isArray(manifest.tools) && manifest.tools.length > 0 && !hasPermFlag(manifest.permissions, "tools")) {
+    permErrors.push(`Manifest declares ${manifest.tools.length} tool(s) in 'tools' without 'permissions.tools.add: true'.`);
+  }
+  if (Array.isArray(manifest.commands) && manifest.commands.length > 0 && !hasPermFlag(manifest.permissions, "commands")) {
+    permErrors.push(`Manifest declares ${manifest.commands.length} CLI command(s) in 'commands' without 'permissions.commands.add: true'.`);
+  }
+  if (Array.isArray(manifest.prompts) && manifest.prompts.length > 0 && !hasPermFlag(manifest.permissions, "prompts")) {
+    permErrors.push(`Manifest declares ${manifest.prompts.length} prompt(s) in 'prompts' without 'permissions.prompts.add: true'.`);
+  }
+  if (Array.isArray(manifest.resources) && manifest.resources.length > 0 && !hasPermFlag(manifest.permissions, "resources")) {
+    permErrors.push(`Manifest declares ${manifest.resources.length} resource(s) in 'resources' without 'permissions.resources.add: true'.`);
+  }
+  if (permErrors.length > 0) {
+    for (const err of permErrors) {
+      console.error(`\x1b[31m[ERROR]\x1b[0m ${err}`);
     }
+    process.exit(1);
   }
 
   fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
@@ -974,10 +1006,6 @@ async function runBuild(): Promise<void> {
   );
   console.log(`\x1b[32m✔ build complete.\x1b[0m\n`);
 }
-
-// ---------------------------------------------------------------------------
-// 2.5 MANIFEST / SCHEMA EXPORT COMMAND
-// ---------------------------------------------------------------------------
 
 async function runManifest(): Promise<void> {
   const cwd = process.cwd();
@@ -1001,8 +1029,8 @@ async function runManifest(): Promise<void> {
     }
   }
 
-  const entryRel = pkgJson.main || manifest.entry || "dist/index.js";
-  const entryAbs = path.join(cwd, entryRel);
+  const entryRel = manifest.entry || pkgJson.main || "dist/index.js";
+  const entryAbs = path.resolve(cwd, entryRel);
   if (!fs.existsSync(entryAbs)) {
     console.log(`  \x1b[33m⚠\x1b[0m Compiled entry ${entryRel} not found. Running build first...`);
     await runBuild();
@@ -1010,9 +1038,12 @@ async function runManifest(): Promise<void> {
   }
 
   try {
-    const mod = await import(pathToFileURL(entryAbs).href);
+    const mod = await import(`${pathToFileURL(entryAbs).href}?t=${Date.now()}`);
     const pluginDef = mod.default || mod.plugin || mod;
     manifest = exportManifest(pluginDef, manifest);
+    manifest.$schema = manifest.$schema || SCHEMA_URL;
+    manifest.name = pkgJson.name || manifest.name || "unnamed-plugin";
+    manifest.entry = entryRel;
     fs.writeFileSync(manifestPath, JSON.stringify(manifest, null, 2) + "\n");
     console.log(
       `  \x1b[32m✔\x1b[0m exported ${manifest.tools?.length || 0} tool(s) and ${manifest.commands?.length || 0} command(s) to weavetab.json:\n`
@@ -1024,36 +1055,67 @@ async function runManifest(): Promise<void> {
   }
 }
 
-// ---------------------------------------------------------------------------
-// 3. DEV / WATCH COMMAND
-// ---------------------------------------------------------------------------
-
 async function runDev(): Promise<void> {
   const cwd = process.cwd();
   console.log(`\n\x1b[36m[Weavetab SDK]\x1b[0m watch mode in \x1b[1m${cwd}\x1b[0m...`);
 
+  const localTsc = resolveLocalTsc(cwd);
   const isWin = process.platform === "win32";
-  const cmd = isWin ? "npx.cmd" : "npx";
+  const child = localTsc
+    ? spawn(process.execPath, [localTsc, "--watch"], { cwd, stdio: "inherit" })
+    : isWin
+    ? spawn("cmd.exe", ["/d", "/s", "/c", "npx.cmd", "tsc", "--watch"], { cwd, stdio: "inherit" })
+    : spawn("npx", ["tsc", "--watch"], { cwd, stdio: "inherit" });
 
-  const child = spawn(cmd, ["tsc", "--watch"], {
-    cwd,
-    stdio: "inherit",
-    shell: isWin,
-  });
+  // Sync weavetab.json when compiled entry changes
+  const pkgPath = path.join(cwd, "package.json");
+  const manifestPath = path.join(cwd, "weavetab.json");
+  let watcher: fs.FSWatcher | null = null;
+  let debounce: NodeJS.Timeout | null = null;
+
+  try {
+    const pkgJson = fs.existsSync(pkgPath) ? JSON.parse(fs.readFileSync(pkgPath, "utf-8")) : {};
+    const existing = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, "utf-8")) : {};
+    const entryRel = existing.entry || pkgJson.main || "dist/index.js";
+    const watchDir = path.dirname(path.resolve(cwd, entryRel));
+    if (!fs.existsSync(watchDir)) fs.mkdirSync(watchDir, { recursive: true });
+
+    watcher = fs.watch(watchDir, () => {
+      if (debounce) clearTimeout(debounce);
+      debounce = setTimeout(async () => {
+        try {
+          const cur = fs.existsSync(manifestPath) ? JSON.parse(fs.readFileSync(manifestPath, "utf-8")) : {};
+          const next = await syncManifestFromEntry(cwd, entryRel, cur);
+          fs.writeFileSync(manifestPath, JSON.stringify(next, null, 2) + "\n");
+          console.log(`  \x1b[32m✔\x1b[0m synced weavetab.json`);
+        } catch {
+          // wait for next clean compile
+        }
+      }, 300);
+    });
+    watcher.on("error", () => {});
+  } catch {
+    // watch sync is best-effort
+  }
+
+  const cleanup = () => {
+    if (debounce) clearTimeout(debounce);
+    try {
+      watcher?.close();
+    } catch {}
+  };
 
   child.on("close", (code) => {
+    cleanup();
     process.exit(code ?? 0);
   });
 
   child.on("error", (err) => {
+    cleanup();
     console.error(`\x1b[31m[ERROR]\x1b[0m Failed to start tsc --watch: ${err.message}`);
     process.exit(1);
   });
 }
-
-// ---------------------------------------------------------------------------
-// 4. VALIDATE COMMAND
-// ---------------------------------------------------------------------------
 
 async function runValidate(): Promise<void> {
   const cwd = process.cwd();
@@ -1072,25 +1134,34 @@ async function runValidate(): Promise<void> {
     const errors: string[] = [];
     const warnings: string[] = [];
 
-    if (!manifest.name) errors.push("Missing 'name' field in weavetab.json");
+    if (!manifest.name) {
+      errors.push("Missing 'name' field in weavetab.json");
+    } else if (typeof manifest.name !== "string" || !PKG_NAME_RE.test(manifest.name)) {
+      errors.push(`Invalid 'name' in weavetab.json: '${manifest.name}'`);
+    }
     if (!manifest.entry) errors.push("Missing 'entry' field in weavetab.json");
     if (manifest.id) errors.push("Field 'id' is not allowed in weavetab.json");
     if (manifest.agentsMd) errors.push("Field 'agentsMd' is removed; use 'instructions' in weavetab.json");
 
-    // Verify entry file exists
-    const entryPath = path.resolve(cwd, manifest.entry || "dist/index.js");
-    if (!fs.existsSync(entryPath)) {
-      warnings.push(`Entrypoint file '${manifest.entry}' does not exist yet. Run 'weavetab build' to compile.`);
+    if (typeof manifest.$schema !== "string" || !manifest.$schema.startsWith("https://weavetab.dev/schema/")) {
+      warnings.push(`Missing or non-canonical '$schema'; expected '${SCHEMA_URL}'`);
     }
 
-    // Verify instructions context budget (strictly in weavetab.json 'instructions')
+    // Verify entry path stays within plugin root and exists
+    const resolvedRoot = path.resolve(cwd);
+    const rootPrefix = resolvedRoot.endsWith(path.sep) ? resolvedRoot : resolvedRoot + path.sep;
+    const entryPath = path.resolve(resolvedRoot, manifest.entry || "dist/index.js");
+    if (!entryPath.startsWith(rootPrefix)) {
+      errors.push(`Entrypoint '${manifest.entry}' escapes plugin root directory`);
+    } else if (!fs.existsSync(entryPath)) {
+      warnings.push(`Entrypoint file '${manifest.entry}' does not exist yet. Run 'weavetab-sdk build' to compile.`);
+    }
+
     const agentSource = typeof manifest.instructions === "string" ? manifest.instructions.trim() : "";
     const sourceLabel = "manifest 'instructions'";
 
     if (!agentSource) {
-      errors.push(
-        "Missing agent instructions in weavetab.json. Declare 'instructions' so AI agents know how to use this plugin."
-      );
+      errors.push("Missing 'instructions' in weavetab.json.");
     } else {
       const audit = auditInstructions(agentSource, sourceLabel);
       errors.push(...audit.errors);
@@ -1102,21 +1173,57 @@ async function runValidate(): Promise<void> {
       }
     }
 
-    // Check permissions reasons & commands gate
-    if (manifest.permissions && typeof manifest.permissions === "object" && !Array.isArray(manifest.permissions)) {
-      for (const [category, perm] of Object.entries(manifest.permissions)) {
-        if (typeof perm === "object" && perm !== null && !(perm as any).reason) {
-          errors.push(`Permission category '${category}' is missing a 'reason' explanation.`);
+    if (Array.isArray(manifest.prompts)) {
+      for (const pr of manifest.prompts) {
+        if (!pr?.name || !PROMPT_NAME_RE.test(pr.name)) {
+          errors.push(`Prompt '${pr?.name || "unnamed"}' must match /^[a-z0-9][a-z0-9_-]{0,63}$/`);
         }
-      }
-      if (Array.isArray(manifest.commands) && manifest.commands.length > 0 && !manifest.permissions.commands?.add) {
-        errors.push(
-          `Manifest declares ${manifest.commands.length} CLI command(s) in 'commands' without 'permissions.commands.add: true'.`
-        );
       }
     }
 
-    // Remote schema check (skipped with --offline)
+    if (Array.isArray(manifest.resources)) {
+      for (const r of manifest.resources) {
+        if (!r?.name) {
+          errors.push("All resources in 'resources' must have a 'name'");
+          continue;
+        }
+        if (Boolean(r.uri) === Boolean(r.uriTemplate)) {
+          errors.push(`Resource '${r.name}' must declare exactly one of 'uri' or 'uriTemplate'`);
+          continue;
+        }
+        const target = (r.uri || r.uriTemplate) as string;
+        const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(target)?.[1].toLowerCase();
+        if (!scheme || BLOCKED_RESOURCE_SCHEMES.has(scheme)) {
+          errors.push(`Resource '${r.name}' uses invalid or blocked URI scheme '${target}'`);
+        }
+      }
+    }
+
+    // Check manifest-only permissions reasons & capability gates
+    const perms = manifest.permissions;
+    if (perms && typeof perms === "object" && !Array.isArray(perms)) {
+      for (const [category, perm] of Object.entries(perms)) {
+        if (typeof perm === "object" && perm !== null) {
+          const reason = (perm as any).reason;
+          if (!reason || typeof reason !== "string" || reason.trim().length < 5) {
+            errors.push(`Permission category '${category}' must declare a descriptive 'reason'.`);
+          }
+        }
+      }
+    }
+    if (Array.isArray(manifest.tools) && manifest.tools.length > 0 && !hasPermFlag(perms, "tools")) {
+      errors.push(`Manifest declares ${manifest.tools.length} tool(s) in 'tools' without 'permissions.tools.add: true'.`);
+    }
+    if (Array.isArray(manifest.commands) && manifest.commands.length > 0 && !hasPermFlag(perms, "commands")) {
+      errors.push(`Manifest declares ${manifest.commands.length} CLI command(s) in 'commands' without 'permissions.commands.add: true'.`);
+    }
+    if (Array.isArray(manifest.prompts) && manifest.prompts.length > 0 && !hasPermFlag(perms, "prompts")) {
+      errors.push(`Manifest declares ${manifest.prompts.length} prompt(s) in 'prompts' without 'permissions.prompts.add: true'.`);
+    }
+    if (Array.isArray(manifest.resources) && manifest.resources.length > 0 && !hasPermFlag(perms, "resources")) {
+      errors.push(`Manifest declares ${manifest.resources.length} resource(s) in 'resources' without 'permissions.resources.add: true'.`);
+    }
+
     if (!offline) {
       let schemaOk = false;
       for (const url of [SCHEMA_URL, SCHEMA_FALLBACK_URL]) {
@@ -1150,7 +1257,7 @@ async function runValidate(): Promise<void> {
       process.exit(1);
     }
 
-    console.log(`\x1b[32m✔ weavetab.json manifest & instructions are strictly valid and compliant!\x1b[0m\n`);
+    console.log(`\x1b[32m✔ weavetab.json valid.\x1b[0m\n`);
   } catch (err: any) {
     console.error(`\x1b[31m[ERROR]\x1b[0m Failed to parse weavetab.json: ${err.message}`);
     process.exit(1);
@@ -1171,10 +1278,10 @@ async function runDoctor(): Promise<void> {
   // Check 1: Node.js version
   const nodeVer = process.version;
   const major = parseInt(nodeVer.slice(1).split(".")[0], 10);
-  if (major >= 18) {
-    checks.push({ title: "Node.js Environment", status: "pass", detail: `${nodeVer} (>= 18 required)` });
+  if (major >= 20) {
+    checks.push({ title: "Node.js Environment", status: "pass", detail: `${nodeVer} (>= 20 required)` });
   } else {
-    checks.push({ title: "Node.js Environment", status: "fail", detail: `${nodeVer} is below required >= 18.0.0` });
+    checks.push({ title: "Node.js Environment", status: "fail", detail: `${nodeVer} is below required >= 20.19.0` });
   }
 
   // Check 2: package.json
@@ -1242,8 +1349,7 @@ async function runDoctor(): Promise<void> {
   }
 
   // Check 6: Sandboxed isolated storage directory
-  const homeDir = process.env.HOME || process.env.USERPROFILE || "";
-  const pluginsDir = path.join(homeDir, ".weavetab", "plugins");
+  const pluginsDir = path.join(os.homedir(), ".weavetab", "plugins");
   checks.push({ title: "Plugin Sandbox Isolation", status: "pass", detail: `Isolated storage path: ${pluginsDir}` });
 
   // Check 7: Schema reachability
@@ -1283,22 +1389,18 @@ async function runDoctor(): Promise<void> {
   console.log();
   const hasFail = checks.some((c) => c.status === "fail");
   if (!hasFail) {
-    console.log(`\x1b[32mAll health checks passed! Plugin development environment is optimal.\x1b[0m\n`);
+    console.log(`\x1b[32mAll checks passed.\x1b[0m\n`);
   } else {
-    console.log(`\x1b[31mSome diagnostics failed. Please resolve the errors above.\x1b[0m\n`);
+    console.log(`\x1b[31mSome diagnostics failed. Resolve the errors above.\x1b[0m\n`);
+    process.exitCode = 1;
   }
 }
-
-// ---------------------------------------------------------------------------
-// 6. PUBLISH COMMAND — preflight gate + npm publish + sync to weavetab.dev registry
-// ---------------------------------------------------------------------------
 
 async function runPublish(): Promise<void> {
   const cwd = process.cwd();
   const dryRun = args.includes("--dry-run");
   console.log(`\n\x1b[36m[Weavetab SDK]\x1b[0m Publishing plugin in \x1b[1m${cwd}\x1b[0m...`);
 
-  // Mandatory pre-publish gate: block npm publish if AGENTS.md or manifest fails preflight
   const preflight = runPreflight(cwd);
   if (preflight.warnings.length > 0) {
     for (const w of preflight.warnings) {
@@ -1323,10 +1425,8 @@ async function runPublish(): Promise<void> {
     return;
   }
 
-  try {
-    console.log(`  \x1b[34m→\x1b[0m Running npm publish...`);
-    execSync("npm publish", { cwd, stdio: "inherit" });
-  } catch {
+  console.log(`  \x1b[34m→\x1b[0m Running npm publish...`);
+  if (!runNpmPublishSync(cwd)) {
     console.error(`\x1b[31m[ERROR]\x1b[0m npm publish failed. Fix the error above and retry.`);
     process.exit(1);
   }
@@ -1407,7 +1507,6 @@ async function main() {
       await runValidate();
       break;
     case "doctor":
-    case "test":
       await runDoctor();
       break;
     case "preflight":
@@ -1443,7 +1542,22 @@ async function main() {
   }
 }
 
-main().catch((err) => {
-  console.error(`\x1b[31m[Weavetab SDK] Unhandled CLI Error:\x1b[0m`, err);
-  process.exit(1);
-});
+function isMainEntry(): boolean {
+  if (!process.argv[1]) return false;
+  try {
+    const selfPath = fs.realpathSync(fileURLToPath(import.meta.url));
+    const argPath = fs.realpathSync(process.argv[1]);
+    return process.platform === "win32"
+      ? selfPath.toLowerCase() === argPath.toLowerCase()
+      : selfPath === argPath;
+  } catch {
+    return false;
+  }
+}
+
+if (isMainEntry()) {
+  main().catch((err) => {
+    console.error(`\x1b[31m[Weavetab SDK] Unhandled CLI Error:\x1b[0m`, err);
+    process.exit(1);
+  });
+}

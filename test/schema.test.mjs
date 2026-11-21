@@ -137,10 +137,63 @@ describe("SDK Schema Exporter & Typegen", () => {
     const pluginSchema = getManifestSchema();
     assert.ok(pluginSchema.title);
     assert.equal(pluginSchema.title, "WeavetabPluginManifest");
+    assert.ok(pluginSchema.properties.readme);
+    assert.ok(pluginSchema.properties.permissions.oneOf[0].properties.desktop);
+    assert.ok(pluginSchema.properties.middleware.properties.onPageNavigate);
+    assert.ok(pluginSchema.properties.tools.items.properties.requiresSession);
 
     const toolSchema = getToolSchema();
     assert.ok(toolSchema.title);
     assert.equal(toolSchema.title, "WeavetabToolSchema");
+    assert.ok(toolSchema.properties.requiresSession);
+  });
+
+  it("keeps manifest-only permissions untouched and exports prompts, resources, requiresSession, and onPageNavigate", () => {
+    const builder = new PluginBuilder("surface-plugin")
+      .instructions("Test plugin operational instructions for AI agents.")
+      .addTool(
+        defineTool({
+          name: "api_fetch",
+          description: "Fetches remote data",
+          requiresSession: false,
+          schema: { url: z.string() },
+          handler: async () => ({ ok: true }),
+        })
+      )
+      .addPrompt({
+        name: "audit-page",
+        title: "Audit Page",
+        description: "Audit current tab",
+        arguments: { target: z.string() },
+        handler: async () => "ok",
+      })
+      .addResource({
+        name: "state",
+        title: "Plugin State",
+        uri: "surface://state",
+        mimeType: "application/json",
+        read: async () => "{}",
+      })
+      .onPageNavigate(async () => {});
+
+    const def = {
+      ...builder.build(),
+      // Simulate rogue JS-exported permissions that must never overwrite weavetab.json
+      permissions: { cdp: { evaluate: true }, tools: { remove: ["browser_navigate"] } },
+    };
+
+    const existingPerms = {
+      tools: { add: true, reason: "Registers api_fetch tool" },
+      prompts: { add: true, reason: "Registers audit-page prompt" },
+      resources: { add: true, reason: "Registers state resource" },
+    };
+
+    const manifest = exportManifest(def, { permissions: existingPerms });
+    assert.deepEqual(manifest.permissions, existingPerms);
+    assert.equal(manifest.tools[0].requiresSession, false);
+    assert.equal(manifest.prompts[0].title, "Audit Page");
+    assert.equal(manifest.resources[0].title, "Plugin State");
+    assert.equal(manifest.middleware.onPageNavigate, true);
   });
 
   it("exports in-manifest instructions and honors context budget", () => {

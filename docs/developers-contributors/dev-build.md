@@ -16,7 +16,7 @@ The `@weavetab/sdk` build pipeline compiles TypeScript into clean, ESM-compliant
 
 ## 1. Prerequisites
 
-- **Node.js**: `>= 18.0.0`
+- **Node.js**: `>= 20.19.0` (`^20.19.0 || ^22.12.0 || >=23`)
 - **npm**: `>= 9.0.0`
 
 ---
@@ -26,14 +26,14 @@ The `@weavetab/sdk` build pipeline compiles TypeScript into clean, ESM-compliant
 Execute scripts from the `sdk/` directory:
 
 ```bash
-# Full clean build: compiles TypeScript and regenerates schema
+# Compile TypeScript via tsc
 npm run build
 
-# Watch mode for interactive development
-npm run dev
-
-# Synchronize JSON Schema Draft-07 from TypeScript exporter
+# Synchronize JSON Schema Draft-07 to website/public/schema
 npm run sync:schema
+
+# Check for schema drift without writing files
+node scripts/sync-schema.mjs --check
 
 # Run test suite
 npm test
@@ -44,7 +44,8 @@ npm test
 ## 3. Build Artifacts
 
 Running `npm run build` outputs:
-- `dist/index.js` & `dist/index.d.ts`: Core runtime library exports (`definePlugin`, `defineTool`, `defineCommand`, etc.).
-- `dist/cli.js`: Standalone developer CLI executable (`weavetab`).
+- `dist/index.js` & `dist/index.d.ts`: Core runtime library exports (`definePlugin`, `defineTool`, `defineCommand`, `PluginBuilder`, etc.).
+- `dist/cli.js`: Standalone developer CLI executable (`weavetab`, `weavetab-sdk`, `weavetab-plugin`).
 - `dist/testing.js` & `dist/testing.d.ts`: Testing harness exports (`simulateToolCall`, `createMockContext`, etc.).
-- `schema/plugin.json`: Official JSON Schema Draft-07 specification mirrored to `https://weavetab.dev/schema/plugin.json`.
+- `dist/preflight.js` & `dist/preflight.d.ts`: Preflight & instructions budget auditor (`runPreflight`, `auditInstructions`).
+- `schema/plugin.json` & `schema/tool.json`: Official JSON Schema Draft-07 specifications mirrored to `https://weavetab.dev/schema/plugin.json`.

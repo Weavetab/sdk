@@ -11,14 +11,27 @@ export interface CdpSessionLike {
       awaitPromise?: boolean;
     }) => Promise<{
       result?: { value?: any };
-      exceptionDetails?: { exception?: { description?: string } };
+      exceptionDetails?: { text?: string; exception?: { description?: string } };
     }>;
   };
   [key: string]: any;
 }
 
-export class TabClient {
-  constructor(private readonly session?: CdpSessionLike) {}
+export interface TabProxy {
+  isAvailable(): boolean;
+  url(): Promise<string>;
+  title(): Promise<string>;
+  evaluate<T = any>(fn: string | ((...args: any[]) => T), ...args: any[]): Promise<T>;
+  waitForSelector(selector: string, opts?: WaitForOptions): Promise<boolean>;
+  extract(selector: string, mode?: "text" | "html" | "value"): Promise<string | null>;
+}
+
+export class TabClient implements TabProxy {
+  public readonly session?: CdpSessionLike;
+
+  constructor(session?: CdpSessionLike) {
+    this.session = session;
+  }
 
   public isAvailable(): boolean {
     return Boolean(this.session?.Runtime);
@@ -70,7 +83,7 @@ export class TabClient {
     });
 
     if (res.exceptionDetails) {
-      const reason = res.exceptionDetails.exception?.description || "eval failed";
+      const reason = res.exceptionDetails.exception?.description || res.exceptionDetails.text || "eval failed";
       throw new Error(reason);
     }
 

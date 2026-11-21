@@ -30,11 +30,11 @@ import {
 
 | Utility | Description |
 |---|---|
-| `simulateToolCall(tool, args, options)` | Invokes a `defineTool` handler with schema validation, mock CDP session, and mock context. |
-| `simulateCommandCall(command, args, options)` | Invokes a `defineCommand` handler with mock command context. |
+| `simulateToolCall(tool, args, ctxOrOpts?)` | Invokes a `defineTool` handler with `tab`, `desktop`, `storage`, `extension`, `config`, `logger`, and `session` (omits `tab`/`session` when `requiresSession: false`). |
+| `simulateCommandCall(command, args, ctx?)` | Invokes a `defineCommand` handler with args, `session`/`getSession`, and a mock `PluginContext` (defaults to `createMockContext()`). |
 | `simulateHook(hookFn, ...args)` | Executes a middleware hook (`onBeforeAction`, etc.) and returns modified result or block payload. |
-| `createMockContext(overrides)` | Generates an in-memory `PluginContext` with mock storage, scoped logger, and mock CLI/MCP registries. |
-| `createMockSession(evaluates)` | Generates a mock browser tab session with programmable `session.evaluate()` return values. |
+| `createMockContext(overrides?)` | Generates an in-memory `PluginContext` with mock storage (including `list()` and `pruneExpired()`), `tab`, `desktop`, `extension`, scoped logger, and mock CLI/MCP registries. |
+| `createMockSession(opts?)` | Generates a mock CDP session with programmable `session.Runtime.evaluate` return values. |
 
 ---
 
@@ -76,17 +76,6 @@ describe("tableExtractor tool", () => {
     assert.equal(parsed.rowCount, 2);
     assert.deepEqual(parsed.rows[0], ["Header 1", "Header 2"]);
   });
-
-  it("throws validation error on invalid arguments", async () => {
-    await assert.rejects(
-      async () => {
-        await simulateToolCall(tableExtractor, {
-          selector: 123 as any, // invalid type
-        });
-      },
-      /Expected string, received number/
-    );
-  });
 });
 ```
 
@@ -113,7 +102,7 @@ describe("migrateCommand CLI", () => {
     const res = await simulateCommandCall(
       migrateCommand,
       { "dry-run": true },
-      { context: ctx }
+      ctx
     );
 
     assert.equal(res.dryRun, true);
@@ -138,9 +127,6 @@ it("persists key-value data in storage", async () => {
   await ctx.storage.setJSON("settings", { retries: 5 });
   const settings = await ctx.storage.getJSON<{ retries: number }>("settings");
   assert.equal(settings?.retries, 5);
-
-  const keys = await ctx.storage.list();
-  assert.deepEqual(keys.sort(), ["settings", "token"]);
 });
 ```
 

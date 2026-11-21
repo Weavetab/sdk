@@ -27,15 +27,27 @@ weavetab publish            # 4. Ship to registry & npm
 
 ## Command Reference
 
-### `weavetab init <name>`
-Scaffolds a new plugin repository with strict TypeScript configuration, Zod validation, and a schema-compliant `weavetab.json` declaring inline agent instructions.
+### `weavetab init [name] [--template <type>]`
+Scaffolds a new plugin repository with strict TypeScript configuration, Zod validation, and a schema-compliant `weavetab.json` declaring inline agent instructions. Available templates: `standard`, `visual`, `scraper`, `automation`, `override`.
 
 ```bash
 # Scaffold into a new directory
 weavetab init my-custom-plugin
 
+# Scaffold using a specific starter template
+weavetab init my-visual-plugin --template visual
+
 # Scaffold into current directory
 weavetab init .
+```
+
+---
+
+### `weavetab templates` (alias: `list-templates`)
+Lists all 5 built-in starter plugin templates.
+
+```bash
+weavetab templates
 ```
 
 ---
@@ -67,58 +79,58 @@ weavetab manifest
 
 ---
 
-### `weavetab preflight`
-Performs comprehensive quality, security, and context budget audits before publishing:
-1. **Context Window Audit**: Verifies that agent instructions are declared in `weavetab.json` (or fallback `AGENTS.md`) and do not violate budget limits (`>= 20 chars`, `<= 3200 chars`, `<= 80 lines`).
-2. **Permission Check**: Verifies that all registered tools, commands, and hooks have matching permissions declared in `weavetab.json` with valid `reason` strings.
-3. **Anti-Squatting Check**: Validates package name against npm registry standards.
-4. **Binary Target Check**: Ensures entrypoint files exist and export a valid plugin definition.
+### `weavetab preflight [dir]`
+Performs pre-publish quality, security, and context budget audits:
+1. **Context Window Audit**: Verifies that agent `instructions` are declared in `weavetab.json` and stay within budget (`>= 20 chars`, `<= 3200 chars`, `<= 80 lines`).
+2. **Permission Check**: Verifies that declared `tools`, `commands`, `prompts`, and `resources` have matching `permissions.<category>.add: true` grants in `weavetab.json` with valid `reason` strings.
+3. **Anti-Squatting & Format Checks**: Rejects `id`/`agentsMd` manifest fields, validates prompt names and resource URI schemes, and guards against `entry` path traversal.
+4. **Build Artifact Check**: Ensures the `entry` file exists on disk.
 
 ```bash
-# Standard preflight audit
-weavetab preflight
+# Audit current working directory
+weavetab-sdk preflight
 
-# Strict mode (warnings treated as fatal errors)
-weavetab preflight --strict
+# Audit a specific plugin directory
+weavetab-sdk preflight ./my-plugin
 ```
 
 ---
 
 ### `weavetab validate`
-Validates `weavetab.json` against the official JSON Schema (`https://weavetab.dev/schema/plugin.json`).
+Validates `weavetab.json` against the official JSON Schema (`https://weavetab.dev/schema/plugin.json`) and local manifest rules.
 
 ```bash
 # Standard schema validation
-weavetab validate
+weavetab-sdk validate
 
 # Offline mode (skips remote schema fetch)
-weavetab validate --offline
+weavetab-sdk validate --offline
 ```
 
 ---
 
 ### `weavetab doctor`
 Runs environment diagnostics across the current system:
-- Verifies Node.js engine compatibility (`>= 18.0.0`).
+- Verifies Node.js engine compatibility (`>= 20.19.0`).
 - Checks TypeScript compiler presence and version.
 - Validates local `~/.weavetab/` storage directory permissions.
-- Inspects workspace plugins and reports configuration warnings.
+- Inspects the current plugin manifest and exits with code `1` on failure.
 
 ```bash
-weavetab doctor
+weavetab-sdk doctor
 ```
 
 ---
 
 ### `weavetab publish`
-Executes preflight audit, compiles production assets, verifies git tag status, and publishes the package to the npm registry while dispatching metadata to `weavetab.dev/discover`.
+Runs the preflight gate, executes `npm publish`, and POSTs `{ packageName }` to `https://weavetab.dev/api/plugins/sync`. Scaffolded projects wire this to `"release": "weavetab-sdk publish"` in `package.json` so `npm publish` does not recurse.
 
 ```bash
-# Preview build and manifest without publishing
-weavetab publish --dry-run
+# Preview preflight and publish target without publishing
+weavetab-sdk publish --dry-run
 
-# Publish to npm (requires interactive confirmation)
-weavetab publish
+# Run preflight, publish to npm, and sync registry
+npm run release
 ```
 
 ---
@@ -127,8 +139,27 @@ weavetab publish
 Prints the active `@weavetab/sdk` version.
 
 ```bash
-weavetab version
+weavetab-sdk version
 ```
+
+---
+
+### `weavetab config` & `weavetab skills`
+Prints command pointers to `npx -y @weavetab/mcp config` and `npx -y @weavetab/skills@latest`.
+
+---
+
+## Runtime Plugin Management (`@weavetab/mcp`)
+
+Installing and managing plugins in the Weavetab runtime is handled by the `@weavetab/mcp` CLI:
+- `weavetab plugin add <pkg>` (alias `install`)
+- `weavetab plugin remove <pkg>` (alias `rm`)
+- `weavetab plugin update [pkg]`
+- `weavetab plugin list`
+- `weavetab plugin info <pkg>` (alias `show`)
+- `weavetab plugin enable <pkg>` / `weavetab plugin disable <pkg>`
+- `weavetab plugin use <pkg> [cmd|instructions]` (shorthand: `weavetab use <pkg> [cmd]`)
+- `weavetab plugin instructions [pkg]`, `browse`, `search <query>`, `verify <pkg>`
 
 ---
 
@@ -137,6 +168,4 @@ weavetab version
 | Code | Meaning |
 |---|---|
 | `0` | Success / All checks passed. |
-| `1` | Validation or audit error (manifest schema error, instructions over budget, missing permission). |
-| `2` | Build or compilation failure (TypeScript compiler error). |
-| `127` | Command or entrypoint file not found. |
+| `1` | Build, validation, preflight, doctor, or publish failure. |

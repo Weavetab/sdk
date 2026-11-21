@@ -21,6 +21,7 @@ Weavetab plugins can register middleware interceptors that execute around core a
 | `onBeforeAction` | Runs **before** an MCP tool is dispatched to CDP. Can modify arguments or block the action entirely. | `permissions.hooks.onBeforeAction` |
 | `onAfterAction` | Runs **after** an MCP tool finishes execution. Can inspect, augment, or redact output before it returns to the agent. | `permissions.hooks.onAfterAction` |
 | `onDOMMutation` | Fires continuously when the browser tab DOM tree mutates. Delivers delta batches. | `permissions.hooks.onDOMMutation` |
+| `onPageNavigate` | Fires when the active tab navigates to a new URL. Register via `hooks.onPageNavigate`, `PluginBuilder.onPageNavigate()`, or `ctx.hooks.onPageNavigate`. | `permissions.hooks.onPageNavigate` |
 | `onLoad` | Runs once when the plugin is loaded into the MCP server or CLI process. | None (standard lifecycle) |
 | `onUnload` | Runs when the plugin is unmounted or the server process receives `SIGTERM`. | None (standard lifecycle) |
 
@@ -70,7 +71,7 @@ If `onBeforeAction` returns an object containing `{ __blocked: true, reason: str
 
 ## 3. Post-Execution Interception (`onAfterAction`)
 
-`onAfterAction` receives the tool name, its arguments, and the raw output result returned by the tool handler:
+`onAfterAction` receives the tool name, the raw output result returned by the tool handler, optional CDP `session`, and optional tool `args`:
 
 ```typescript
 export default definePlugin({
@@ -78,7 +79,7 @@ export default definePlugin({
   version: "1.0.0",
   instructions: "Output scrubber and pattern redactor.",
 
-  onAfterAction: async (tool, args, result) => {
+  onAfterAction: async (tool, result, _session, _args) => {
     // Redact credit card numbers matching regex patterns in any text output
     if (result && Array.isArray(result.content)) {
       result.content = result.content.map((item: any) => {
@@ -101,7 +102,7 @@ export default definePlugin({
 
 ## 4. Real-time DOM Mutation Streams (`onDOMMutation`)
 
-When the active tab's DOM tree updates, Weavetab's native Rust delta engine emits structured mutation batches:
+When the active tab's DOM tree updates, Weavetab's CDP delta engine emits structured mutation batches:
 
 ```typescript
 export default definePlugin({
@@ -128,4 +129,4 @@ export default definePlugin({
 When multiple plugins are active, hooks execute in registration order:
 1. All `onBeforeAction` hooks execute sequentially. If any hook returns `__blocked: true`, the pipeline aborts.
 2. The core tool handler (or tool override) executes.
-3. All `onAfterAction` hooks execute in reverse order, allowing outer plugins to filter inner plugin modifications.
+3. All `onAfterAction` hooks execute sequentially over the tool output.

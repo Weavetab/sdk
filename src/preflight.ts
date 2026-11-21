@@ -55,6 +55,17 @@ export interface PreflightResult {
   warnings: string[];
 }
 
+const PROMPT_NAME_RE = /^[a-z0-9][a-z0-9_-]{0,63}$/;
+const BLOCKED_RESOURCE_SCHEMES = new Set(["weavetab", "file", "http", "https", "data", "javascript"]);
+
+function hasPermFlag(perms: any, category: "tools" | "commands" | "prompts" | "resources"): boolean {
+  if (!perms) return false;
+  if (Array.isArray(perms)) {
+    return perms.includes(category) || perms.includes(`${category}.add`);
+  }
+  return perms[category]?.add === true;
+}
+
 export function runPreflight(cwd = process.cwd()): PreflightResult {
   const errors: string[] = [];
   const warnings: string[] = [];
@@ -125,7 +136,11 @@ export function runPreflight(cwd = process.cwd()): PreflightResult {
   }
 
   if (!pkgJson.engines?.node) {
-    warnings.push("missing 'engines.node' declaration in package.json; defaults to >=18.0.0");
+    warnings.push("missing 'engines.node' declaration in package.json; recommended '>=20.19.0'");
+  }
+
+  if (typeof manifest.$schema !== "string" || !manifest.$schema.startsWith("https://weavetab.dev/schema/")) {
+    warnings.push("weavetab.json is missing '$schema': 'https://weavetab.dev/schema/plugin.json'");
   }
 
   // 3. README check
@@ -149,7 +164,7 @@ export function runPreflight(cwd = process.cwd()): PreflightResult {
     warnings.push(...audit.warnings);
   }
 
-  // 5. Commands Structure & Permissions Audit
+  // 5. Commands, prompts, resources, and tools structure audit
   if (Array.isArray(manifest.commands)) {
     for (const cmd of manifest.commands) {
       if (!cmd.name || typeof cmd.name !== "string" || !cmd.name.trim()) {
@@ -161,7 +176,33 @@ export function runPreflight(cwd = process.cwd()): PreflightResult {
     }
   }
 
-  // 5. Permissions Reason & Commands Gate Audit
+  if (Array.isArray(manifest.prompts)) {
+    for (const pr of manifest.prompts) {
+      if (!pr?.name || !PROMPT_NAME_RE.test(pr.name)) {
+        errors.push(`prompt '${pr?.name || "unnamed"}' must match /^[a-z0-9][a-z0-9_-]{0,63}$/`);
+      }
+    }
+  }
+
+  if (Array.isArray(manifest.resources)) {
+    for (const r of manifest.resources) {
+      if (!r?.name || typeof r.name !== "string") {
+        errors.push("all declared resources in 'resources' must have a non-empty 'name'");
+        continue;
+      }
+      if (Boolean(r.uri) === Boolean(r.uriTemplate)) {
+        errors.push(`resource '${r.name}' must declare exactly one of 'uri' or 'uriTemplate'`);
+        continue;
+      }
+      const target = (r.uri || r.uriTemplate) as string;
+      const scheme = /^([a-z][a-z0-9+.-]*):\/\//i.exec(target)?.[1].toLowerCase();
+      if (!scheme || BLOCKED_RESOURCE_SCHEMES.has(scheme)) {
+        errors.push(`resource '${r.name}' uses invalid or blocked URI scheme '${target}'`);
+      }
+    }
+  }
+
+  // 6. Permissions reason & capability gates (manifest-only)
   const perms = manifest.permissions;
   if (perms && typeof perms === "object" && !Array.isArray(perms)) {
     for (const [category, val] of Object.entries(perms)) {
@@ -172,22 +213,29 @@ export function runPreflight(cwd = process.cwd()): PreflightResult {
         }
       }
     }
-    if (Array.isArray(manifest.commands) && manifest.commands.length > 0 && !perms.commands?.add) {
-      errors.push(
-        `manifest declares ${manifest.commands.length} CLI command(s) in 'commands' but is missing 'permissions.commands.add: true'`
-      );
-    }
-  } else if (Array.isArray(manifest.commands) && manifest.commands.length > 0) {
-    const hasCmdPerm = Array.isArray(perms) && (perms.includes("commands") || perms.includes("commands.add"));
-    if (!hasCmdPerm) {
-      errors.push("manifest declares CLI commands in 'commands' but is missing 'permissions.commands'");
-    }
   }
 
-  // 6. Build Artifact & Entry point check
+  if (Array.isArray(manifest.tools) && manifest.tools.length > 0 && !hasPermFlag(perms, "tools")) {
+    errors.push(`manifest declares ${manifest.tools.length} tool(s) in 'tools' but is missing 'permissions.tools.add: true'`);
+  }
+  if (Array.isArray(manifest.commands) && manifest.commands.length > 0 && !hasPermFlag(perms, "commands")) {
+    errors.push(`manifest declares ${manifest.commands.length} CLI command(s) in 'commands' but is missing 'permissions.commands.add: true'`);
+  }
+  if (Array.isArray(manifest.prompts) && manifest.prompts.length > 0 && !hasPermFlag(perms, "prompts")) {
+    errors.push(`manifest declares ${manifest.prompts.length} prompt(s) in 'prompts' but is missing 'permissions.prompts.add: true'`);
+  }
+  if (Array.isArray(manifest.resources) && manifest.resources.length > 0 && !hasPermFlag(perms, "resources")) {
+    errors.push(`manifest declares ${manifest.resources.length} resource(s) in 'resources' but is missing 'permissions.resources.add: true'`);
+  }
+
+  // 7. Build artifact & entry point check (with path-traversal guard matching MCP loader)
   const entryRel = manifest.entry || pkgJson.main || "dist/index.js";
-  const entryAbs = path.join(cwd, entryRel);
-  if (!fs.existsSync(entryAbs)) {
+  const resolvedRoot = path.resolve(cwd);
+  const entryAbs = path.resolve(resolvedRoot, entryRel);
+  const rootPrefix = resolvedRoot.endsWith(path.sep) ? resolvedRoot : resolvedRoot + path.sep;
+  if (!entryAbs.startsWith(rootPrefix)) {
+    errors.push(`entry point '${entryRel}' escapes plugin root directory`);
+  } else if (!fs.existsSync(entryAbs)) {
     errors.push(`entry point '${entryRel}' not found on disk; run 'npm run build' first`);
   }
 

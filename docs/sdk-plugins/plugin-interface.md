@@ -40,15 +40,19 @@ export const tableExtractor = defineTool({
       throw new Error("Active browser tab is required.");
     }
 
-    const rows = await session.evaluate(`((sel, limit, clean) => {
-      const table = document.querySelector(sel);
-      if (!table) return [];
-      const trs = Array.from(table.querySelectorAll('tbody tr, tr')).slice(0, limit);
-      return trs.map(tr => {
-        const cells = Array.from(tr.querySelectorAll('td, th'));
-        return cells.map(c => clean ? c.innerText.trim().replace(/\\s+/g, ' ') : c.innerText);
-      });
-    })(${JSON.stringify(args.selector)}, ${args.maxRows}, ${args.cleanWhitespace})`);
+    const evalRes = await session.Runtime.evaluate({
+      expression: `((sel, limit, clean) => {
+        const table = document.querySelector(sel);
+        if (!table) return [];
+        const trs = Array.from(table.querySelectorAll('tbody tr, tr')).slice(0, limit);
+        return trs.map(tr => {
+          const cells = Array.from(tr.querySelectorAll('td, th'));
+          return cells.map(c => clean ? c.innerText.trim().replace(/\\s+/g, ' ') : c.innerText);
+        });
+      })(${JSON.stringify(args.selector)}, ${args.maxRows}, ${args.cleanWhitespace})`,
+      returnByValue: true,
+    });
+    const rows = evalRes.result?.value || [];
 
     return {
       content: [
@@ -123,25 +127,23 @@ export default definePlugin({
 
 ## 3. Fluent `PluginBuilder` API
 
-For plugins requiring conditional tool mounting or middleware interceptors:
+For plugins requiring conditional tool mounting or middleware interceptors (permissions are declared exclusively in `weavetab.json`):
 
 ```typescript
 import { PluginBuilder, z } from "@weavetab/sdk";
 
 export default new PluginBuilder("weavetab-plugin-security")
   .version("1.0.0")
-  .description("Enterprise security auditor and URL sanitizer")
-  .instructions("Enterprise security auditor and URL sanitizer.")
+  .description("Security auditor and URL sanitizer")
+  .instructions("Security auditor and URL sanitizer.")
   .defaultConfig({ strictAudit: true })
-  .allowToolAdd("Registers the security_scan tool")
-  .allowCommandAdd("Registers the audit-urls CLI command")
   .addTool({
     name: "security_scan",
     description: "Audits page headers, cookies, and scripts for security compliance",
     schema: {
       deep: z.boolean().default(false),
     },
-    handler: async (args, session) => {
+    handler: async (args, callCtx) => {
       return { content: [{ type: "text", text: "Security scan passed." }] };
     },
   })
@@ -150,6 +152,9 @@ export default new PluginBuilder("weavetab-plugin-security")
     if (tool === "browser_navigate" && typeof args.url === "string" && args.url.startsWith("http://")) {
       return { __blocked: true, reason: "Plain HTTP navigation blocked by security policy." };
     }
+  })
+  .onPageNavigate(async (url) => {
+    // React to page navigations (requires permissions.hooks.onPageNavigate)
   })
   .onLoad(async (ctx) => {
     ctx.logger.info("Security interceptor armed.");
@@ -167,17 +172,43 @@ The `PluginContext` passed to `onLoad(ctx)` gives plugins access to Weavetab's s
 |---|---|---|
 | `ctx.name` | `string` | Unique npm package identifier declared in `weavetab.json`. |
 | `ctx.version` | `string` | Plugin semver version. |
+| `ctx.pluginDir` | `string` | Absolute path to `~/.weavetab/plugins/<name>/`. |
 | `ctx.config` | `Record<string, unknown>` | Merged configuration from defaults and `~/.weavetab/plugins/<name>/config.json`. |
 | `ctx.cli` | `PluginCliContext` | Register CLI subcommands invoked via `weavetab plugin use <pkg> <cmd>`. |
 | `ctx.mcp` | `PluginMcpContext` | Register MCP tools, `/` prompt templates, `@` resources, and tool overrides. |
-| `ctx.storage` | `PluginStorage` | Isolated persistent key-value store and JSON file system. |
-| `ctx.extension` | `PluginExtensionBridge`| In-browser visual extensions: floating thoughts, HUD state, CSS/JS injection. |
-| `ctx.hooks` | `PluginHooks` | Runtime execution interceptors (`onBeforeAction`, `onAfterAction`, `onDOMMutation`). |
+| `ctx.storage` | `PluginStorage` | Isolated persistent key-value store, TTL cache, and JSON file system. |
+| `ctx.tab` | `TabProxy` (optional) | Lightweight CDP tab wrapper (`isAvailable`, `url`, `title`, `evaluate`, `waitForSelector`, `extract`). |
+| `ctx.desktop` | `DesktopProxy` (optional) | Electron desktop app discovery client (`isAvailable`, `listApps`, `getApp`, `getTargets(portOrName)`). |
+| `ctx.extension` | `PluginExtensionBridge`| In-browser visual extensions: floating thoughts, HUD state, panels, CSS/JS injection. |
+| `ctx.memory` | `PluginMemoryContext` (optional) | Cross-session persistent site profiles and workflow pattern memory. |
+| `ctx.hooks` | `PluginHooks` | Runtime execution interceptors (`onBeforeAction`, `onAfterAction`, `onDOMMutation`, `onPageNavigate`). |
 | `ctx.logger` | `PluginLogger` | Scoped logger writing to `~/.weavetab/logs/` with level gating (`info`, `warn`, `error`, `debug`). |
+
+Tool handlers with 2 parameters `(args, toolCtx)` receive a `ToolExecutionContext` containing `tab`, `desktop`, `storage`, `extension`, `config`, `logger`, `signal`, and `session`.
 
 ---
 
 ## 5. Subsystem Interface Details
+
+### `ctx.tab` (`TabProxy`) & `ctx.desktop` (`DesktopProxy`)
+
+```typescript
+interface TabProxy {
+  isAvailable(): boolean;
+  url(): Promise<string>;
+  title(): Promise<string>;
+  evaluate<T = any>(fn: string | ((...args: any[]) => T), ...args: any[]): Promise<T>;
+  waitForSelector(selector: string, opts?: { timeoutMs?: number; visible?: boolean }): Promise<boolean>;
+  extract(selector: string, mode?: "text" | "html" | "value"): Promise<string | null>;
+}
+
+interface DesktopProxy {
+  isAvailable(): boolean;
+  listApps(): Promise<DiscoveredApp[]>;
+  getApp(name: string): Promise<DiscoveredApp | null>;
+  getTargets(portOrName: number | string): Promise<any[]>;
+}
+```
 
 ### `ctx.cli` (Plugin CLI Engine)
 
@@ -186,7 +217,7 @@ interface PluginCliContext {
   // Registers a terminal command callable via `weavetab plugin use <pkg> <cmd>`
   registerCommand(cmd: DefinedCommand): void;
   // Unregisters a command dynamically
-  unregisterCommand(name: string): void;
+  unregisterCommand?(name: string): void;
 }
 ```
 
@@ -194,14 +225,14 @@ interface PluginCliContext {
 
 ```typescript
 interface PluginMcpContext {
-  // Registers an MCP tool for agent function calling
-  registerTool(tool: DefinedTool): void;
-  // Registers a `/` slash prompt template
+  registerTool(tool: DefinedTool | McpToolRegistration): void;
   registerPrompt(prompt: DefinedPrompt): void;
-  // Registers an `@` context mention or dynamic URI template
   registerResource(resource: DefinedResource): void;
-  // Wraps a built-in Weavetab tool with custom logic
-  overrideTool(name: string, override: ToolOverrideDefinition): void;
+  overrideTool?(name: string, overrideHandler: ToolOverrideHandler | Omit<ToolOverrideDefinition, "name">): void;
+  removeTool?(name: string): void;
+  unregisterTool?(name: string): void;
+  unregisterPrompt?(name: string): void;
+  unregisterResource?(uriOrName: string): void;
 }
 ```
 
@@ -209,14 +240,18 @@ interface PluginMcpContext {
 
 ```typescript
 interface PluginStorage {
-  get(key: string): Promise<string | null>;
-  set(key: string, value: string): Promise<void>;
-  delete(key: string): Promise<void>;
-  has(key: string): Promise<boolean>;
-  list(): Promise<string[]>;
+  get<T = any>(key: string, defaultValue?: T): Promise<T | null>;
+  set<T = any>(key: string, value: T): Promise<void>;
+  delete(key: string): Promise<boolean>;
+  list(subpath?: string): Promise<string[]>;
   clear(): Promise<void>;
-  getJson<T>(key: string): Promise<T | null>;
-  setJson<T>(key: string, value: T): Promise<void>;
+  getJSON<T = any>(filename: string): Promise<T | null>;
+  setJSON<T = any>(filename: string, data: T): Promise<void>;
+  getPath(subpath?: string): string;
+  setWithExpiry<T = any>(key: string, value: T, ttlMs: number): Promise<void>;
+  getWithExpiry<T = any>(key: string): Promise<T | null>;
+  remember<T = any>(key: string, ttlMs: number, resolver: () => Promise<T>): Promise<T>;
+  pruneExpired(): Promise<number>;
 }
 ```
 
@@ -224,14 +259,17 @@ interface PluginStorage {
 
 ```typescript
 interface PluginExtensionBridge {
-  // Shows an animated floating thought bubble on the active page
-  showThought(session: any, text: string): Promise<void>;
-  // Updates the top-right Weavetab HUD state badge
-  setHudState(session: any, state: HudState): Promise<void>;
-  // Injects custom CSS styling into the page DOM
+  send(session: any, message: object): Promise<boolean>;
+  showThought(session: any, text: string, options?: { durationMs?: number }): Promise<void>;
+  clearThought(session: any): Promise<void>;
+  setHudState(session: any, state: { action?: string; badge?: string; badgeColor?: string; groupState?: string }): Promise<void>;
+  injectStyles(session: any, css: string): Promise<void>;
   injectCss(session: any, css: string): Promise<void>;
-  // Injects an arbitrary JavaScript script into the page DOM
-  injectScript(session: any, code: string): Promise<any>;
+  injectScript<T = any>(session: any, js: string): Promise<T>;
+  mountPanel(session: any, content: { title?: string; text?: string; html?: string; position?: "bottom-right" | "bottom-left" | "top-right" | "top-left" } | string): Promise<void>;
+  clearPanel(session: any): Promise<void>;
+  hideOverlay(session: any): Promise<void>;
+  restoreOverlay(session: any): Promise<void>;
 }
 ```
 

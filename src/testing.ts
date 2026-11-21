@@ -94,6 +94,17 @@ export function createMockContext(opts: MockContextOptions = {}): PluginContext 
       store.clear();
       ttlStore.clear();
     },
+    async pruneExpired(): Promise<number> {
+      let pruned = 0;
+      const now = Date.now();
+      for (const [k, entry] of ttlStore.entries()) {
+        if (now > entry.exp) {
+          ttlStore.delete(k);
+          pruned++;
+        }
+      }
+      return pruned;
+    },
     async getJSON<T = any>(filename: string): Promise<T | null> {
       const v = store.get(`__json__${filename}`);
       return v !== undefined ? JSON.parse(JSON.stringify(v)) : null;
@@ -105,7 +116,9 @@ export function createMockContext(opts: MockContextOptions = {}): PluginContext 
       return `/mock/storage/${subpath || ""}`;
     },
     async list(): Promise<string[]> {
-      return [];
+      return Array.from(store.keys())
+        .filter((k) => k.startsWith("__json__"))
+        .map((k) => k.slice("__json__".length));
     },
   };
 
@@ -150,6 +163,8 @@ export function createMockContext(opts: MockContextOptions = {}): PluginContext 
       injectStyles: async () => {},
       injectCss: async () => {},
       injectScript: async () => undefined,
+      mountPanel: async () => {},
+      clearPanel: async () => {},
       hideOverlay: async () => {},
       restoreOverlay: async () => {},
     } as PluginExtensionBridge,
@@ -203,12 +218,14 @@ export async function simulateToolCall(
     ctx = createMockContext();
   }
 
-  const session = customSession || (ctx.tab as any)?.session;
+  const needsSession = (tool as any).requiresSession !== false;
+  const session = needsSession ? (customSession || (ctx.tab as any)?.session) : undefined;
   const signal = new AbortController().signal;
   const toolCtx = {
-    tab: ctx.tab,
+    tab: needsSession ? ctx.tab : undefined,
     desktop: ctx.desktop,
     storage: ctx.storage,
+    extension: ctx.extension,
     config: ctx.config,
     logger: ctx.logger,
     signal,
@@ -243,8 +260,9 @@ export async function simulateToolCall(
 export async function simulateCommandCall(
   cmd: DefinedCommand | { handler: (...args: any[]) => any },
   args: Record<string, any>,
-  ctx: PluginContext
+  ctx: PluginContext = createMockContext()
 ): Promise<any> {
+  const session = (ctx.tab as any)?.session;
   const cmdCtx = {
     args: [],
     flags: args,
@@ -253,6 +271,8 @@ export async function simulateCommandCall(
     storage: ctx.storage,
     config: ctx.config,
     logger: ctx.logger,
+    session,
+    getSession: async () => session,
   };
   return await cmd.handler(args, cmdCtx);
 }

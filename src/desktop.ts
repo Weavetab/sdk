@@ -14,7 +14,14 @@ export type DesktopProvider = {
   getTargets?: (port: number) => Promise<any[]>;
 };
 
-export class DesktopClient {
+export interface DesktopProxy {
+  isAvailable(): boolean;
+  listApps(): Promise<DiscoveredApp[]>;
+  getApp(name: string): Promise<DiscoveredApp | null>;
+  getTargets(portOrName: number | string): Promise<any[]>;
+}
+
+export class DesktopClient implements DesktopProxy {
   constructor(private readonly provider?: DesktopProvider) {}
 
   public isAvailable(): boolean {
@@ -45,12 +52,18 @@ export class DesktopClient {
     }) || null;
   }
 
-  public async getTargets(name: string): Promise<any[]> {
+  public async getTargets(portOrName: number | string): Promise<any[]> {
     if (!this.provider?.getTargets) return [];
-    const app = await this.getApp(name);
-    if (!app || !app.port) return [];
+    let port: number | undefined;
+    if (typeof portOrName === "number") {
+      port = portOrName;
+    } else {
+      const app = await this.getApp(portOrName);
+      port = app?.port;
+    }
+    if (!port) return [];
     try {
-      return await this.provider.getTargets(app.port);
+      return await this.provider.getTargets(port);
     } catch {
       return [];
     }

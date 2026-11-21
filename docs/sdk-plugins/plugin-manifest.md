@@ -124,15 +124,17 @@ The official schema is available at:
 | `tags` | `string[]` | No | Discovery category tags displayed on `weavetab.dev/discover`. |
 | `logo` | `string` | No | Relative path or URL to the plugin logo. |
 | `banner` | `string` | No | Relative path or URL to the plugin header banner. |
+| `readme` | `string` | No | Relative path to README markdown file (defaults to `README.md`). |
 | `links` | `object` | No | External links (`github`, `npm`, `docs`, `discord`, `issues`, `homepage`). |
-| `entry` | `string` | **Yes** | Relative path to compiled JavaScript entrypoint (e.g., `dist/index.js`). |
-| `instructions` | `string` | No | Inline AI agent instructions injected directly into MCP context (max 80 lines / 3,200 chars). |
+| `entry` | `string` | **Yes** | Relative path to compiled JavaScript entrypoint (e.g., `dist/index.js`). Must stay inside the plugin root. |
+| `instructions` | `string` | **Yes** (for preflight) | Inline AI agent instructions injected directly into MCP context (20 to 3,200 chars, max 80 lines). |
 | `defaultConfig`| `object` | No | Default configuration template written to `~/.weavetab/plugins/<name>/config.json`. |
-| `permissions`| `object` | **Yes** | RBAC permission grants with mandatory justification strings. |
-| `tools` | `array` | No | Statically exported MCP tools. |
+| `permissions`| `object` | **Yes** | Manifest-only RBAC permission grants with mandatory `reason` strings (JS-exported permissions are ignored). |
+| `middleware` | `object` | No | Hook flags (`onBeforeAction`, `onAfterAction`, `onDOMMutation`, `onPageNavigate`). |
+| `tools` | `array` | No | Statically exported MCP tools (supports `requiresSession`, `parameters`/`inputSchema`/`schema`). |
 | `commands` | `array` | No | Statically exported CLI commands (`weavetab plugin use <pkg> <cmd>`). |
-| `prompts` | `array` | No | Statically exported `/` Prompts. |
-| `resources`| `array` | No | Statically exported `@` Resources. |
+| `prompts` | `array` | No | Statically exported `/` Prompts (supports `name`, optional `title`, `description`, `arguments`). |
+| `resources`| `array` | No | Statically exported `@` Resources (supports `name`, optional `title`, `uri` or `uriTemplate`, `description`, `mimeType`). |
 
 > **Note:** Fields like `version`, `license`, `author`, and `engines` belong in `package.json` and should not be duplicated in `weavetab.json`.
 
@@ -152,18 +154,24 @@ Plugins execute without privileges by default. Any capability accessed by the pl
 | **Commands** | `commands.add` | `boolean` | Permission to register terminal CLI commands via `ctx.cli.registerCommand`. |
 | **Prompts** | `prompts.add` | `boolean` | Permission to register `/` slash prompt shortcuts. |
 | **Resources**| `resources.add`| `boolean` | Permission to register `@` context resources. |
-| **Extension**| `extension.hud` | `boolean` | Permission to show floating thought bubbles via `showThought`. |
-| | `extension.overlay`| `boolean`| Permission to update HUD status badge state. |
-| | `extension.styles` | `boolean`| Permission to inject custom CSS styles into the active tab. |
+| **Extension**| `extension.hud` | `boolean` | Permission to show floating thought bubbles (`showThought`) and update HUD badge state (`setHudState`). |
+| | `extension.overlay`| `boolean`| Permission to update HUD status badge state, hide/restore overlay, and mount plain-text panels (`mountPanel`). |
+| | `extension.styles` | `boolean`| Permission to inject custom CSS styles into the active tab (`injectStyles` / `injectCss`). |
+| | `extension.scripts`| `boolean`| Permission to execute scripts (`injectScript`) or pass raw `html` to `mountPanel`. |
+| **Desktop** | `desktop.apps` | `string[]`| List of configured Electron app names the plugin can discover. |
 | **CDP** | `cdp.evaluate` | `boolean` | Permission to execute JavaScript in the browser tab. |
 | | `cdp.click` | `boolean` | Permission to dispatch synthetic mouse clicks. |
 | | `cdp.navigate` | `boolean` | Permission to navigate active tabs. |
+| | `cdp.network` | `boolean` | Permission to access CDP network capabilities. |
+| | `cdp.dom` | `boolean` | Permission to inspect/mutate CDP DOM nodes. |
+| | `cdp.input` | `boolean` | Permission to dispatch keyboard/mouse input via CDP. |
 | | `cdp.screenshot`| `boolean`| Permission to capture CDP viewport screenshots. |
 | **Network** | `network.domains`| `string[]`| Whitelist of hostnames or globs permitted for outgoing HTTP requests. |
-| **Filesystem**| `fs.read` / `write`| `string[]`| Whitelist of paths permitted outside `~/.weavetab/plugins/<name>/`. |
+| **Filesystem**| `filesystem.read` / `write`| `string[]`| Whitelist of paths permitted outside `~/.weavetab/plugins/<name>/` (`fs` is a deprecated alias). |
 | **Hooks** | `hooks.onBeforeAction` | `boolean`| Permission to arm pre-execution interceptors. |
 | | `hooks.onAfterAction` | `boolean`| Permission to arm post-execution interceptors. |
 | | `hooks.onDOMMutation` | `boolean`| Permission to listen to real-time DOM mutation streams. |
+| | `hooks.onPageNavigate` | `boolean`| Permission to subscribe to page navigation hooks. |
 | **Config** | `config.read` / `write` | `boolean`| Permission to access persistent storage in `~/.weavetab/plugins/<name>/`. |
 
 ---

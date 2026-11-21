@@ -57,8 +57,15 @@ export default definePlugin({
     const profile = await ctx.storage.getJSON<UserProfile>("active_profile");
     console.log(profile?.tier); // "pro"
 
-    // 4. List all stored keys
-    const keys = await ctx.storage.list(); // ["session_token", "active_profile"]
+    // 3. TTL cache helpers
+    await ctx.storage.setWithExpiry("rate_limit", { remaining: 42 }, 60_000);
+    const cached = await ctx.storage.getWithExpiry<{ remaining: number }>("rate_limit");
+    const computed = await ctx.storage.remember("expensive", 30_000, async () => ({ ok: true }));
+    const prunedCount = await ctx.storage.pruneExpired();
+
+    // 4. Resolve a sandboxed file path and list stored JSON files
+    const dbPath = ctx.storage.getPath("cache.db");
+    const files = await ctx.storage.list();
 
     // 5. Delete a specific key
     await ctx.storage.delete("session_token");

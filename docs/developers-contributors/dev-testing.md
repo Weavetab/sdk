@@ -10,7 +10,7 @@ slug: dev-testing
 
 # Testing the SDK
 
-The `@weavetab/sdk` test suite uses Node's native test runner (`node:test`). Tests run completely offline and finish in under two seconds.
+The `@weavetab/sdk` test suite uses Node's native test runner (`node:test`) and runs completely offline.
 
 ---
 
@@ -25,23 +25,18 @@ npm test
 Or run a specific test file:
 
 ```bash
-node --test tests/preflight.test.ts
-node --test tests/builder.test.ts
+node --test test/cli.test.mjs
+node --test test/ecosystem.test.mjs
+node --test test/schema.test.mjs
 ```
 
 ---
 
 ## 2. Test Coverage Areas
 
-1. **`tests/preflight.test.ts`**:
-   - Asserts that instructions over 3,200 characters are rejected.
-   - Asserts that instructions under 20 characters are rejected.
-   - Asserts that legacy `AGENTS.md` over 80 lines is rejected.
-   - Asserts that undeclared command or tool permissions trigger preflight failures.
-2. **`tests/builder.test.ts`**:
-   - Verifies fluent builder method chaining.
-   - Asserts permission declaration enforcement when attaching tools and commands.
-3. **`tests/cli.test.ts`**:
-   - Tests CLI subcommands (`init`, `build`, `validate`, `doctor`).
-4. **`tests/testing.test.ts`**:
-   - Tests `simulateToolCall`, `simulateCommandCall`, and `createMockContext`.
+1. **`test/cli.test.mjs`**:
+   - Verifies SDK CLI commands (`init`, `build`, `validate`, `preflight`, `doctor`), template permission consistency, and manifest capability gates.
+2. **`test/ecosystem.test.mjs`**:
+   - Verifies plugin context, testing harness (`simulateToolCall`, `simulateCommandCall`, `createMockContext`), preflight instructions limits (`20` to `3,200` chars / `80` lines), and extension bridge contracts.
+3. **`test/schema.test.mjs`**:
+   - Verifies JSON Schema Draft-07 export (`schema/plugin.json`, `schema/tool.json`), Zod-to-JSON-Schema conversion, and manifest generation (`exportManifest`).

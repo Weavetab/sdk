@@ -34,6 +34,7 @@ export interface WeavetabManifestTool {
   parameters?: JsonSchemaObject;
   inputSchema?: JsonSchemaObject;
   schema?: JsonSchemaObject;
+  requiresSession?: boolean;
 }
 
 export interface WeavetabManifestCommandExport {
@@ -278,12 +279,16 @@ export function exportToolSchema(tool: any): WeavetabManifestTool {
     parameters.properties = {};
   }
 
-  return {
+  const out: WeavetabManifestTool = {
     name,
     description,
     parameters,
     inputSchema: parameters,
   };
+  if (typeof tool.requiresSession === "boolean") {
+    out.requiresSession = tool.requiresSession;
+  }
+  return out;
 }
 
 /**
@@ -349,9 +354,7 @@ export function exportManifest(plugin: any, existingManifest: any = {}): any {
   if (plugin.defaultConfig && Object.keys(plugin.defaultConfig).length > 0) {
     manifest.defaultConfig = plugin.defaultConfig;
   }
-  if (plugin.permissions && Object.keys(plugin.permissions).length > 0) {
-    manifest.permissions = plugin.permissions;
-  }
+  // permissions are manifest-only; never overwrite weavetab.json permissions from JS exports
 
   const tools: WeavetabManifestTool[] = [];
   if (Array.isArray(plugin.tools)) {
@@ -380,6 +383,7 @@ export function exportManifest(plugin: any, existingManifest: any = {}): any {
   if (Array.isArray(plugin.prompts) && plugin.prompts.length > 0) {
     manifest.prompts = plugin.prompts.map((p: any) => ({
       name: p.name,
+      ...(p.title ? { title: p.title } : {}),
       ...(p.description ? { description: p.description } : {}),
       ...(p.arguments ? { arguments: zodToJsonSchema(p.arguments) } : {}),
     }));
@@ -388,6 +392,7 @@ export function exportManifest(plugin: any, existingManifest: any = {}): any {
   if (Array.isArray(plugin.resources) && plugin.resources.length > 0) {
     manifest.resources = plugin.resources.map((r: any) => ({
       name: r.name,
+      ...(r.title ? { title: r.title } : {}),
       ...(r.uri ? { uri: r.uri } : {}),
       ...(r.uriTemplate ? { uriTemplate: r.uriTemplate } : {}),
       ...(r.description ? { description: r.description } : {}),
@@ -396,14 +401,17 @@ export function exportManifest(plugin: any, existingManifest: any = {}): any {
   }
 
   const middleware: Record<string, boolean> = {};
-  if (plugin.onBeforeAction || (plugin.hooks && plugin.hooks.onBeforeAction)) {
+  if (plugin.onBeforeAction || plugin.hooks?.onBeforeAction || plugin.hooks?.beforeToolCall) {
     middleware.onBeforeAction = true;
   }
-  if (plugin.onAfterAction || (plugin.hooks && plugin.hooks.onAfterAction)) {
+  if (plugin.onAfterAction || plugin.hooks?.onAfterAction || plugin.hooks?.afterToolCall) {
     middleware.onAfterAction = true;
   }
-  if (plugin.onDOMMutation || (plugin.hooks && plugin.hooks.onDOMMutation)) {
+  if (plugin.onDOMMutation || plugin.hooks?.onDOMMutation) {
     middleware.onDOMMutation = true;
+  }
+  if (plugin.hooks?.onPageNavigate) {
+    middleware.onPageNavigate = true;
   }
   if (Object.keys(middleware).length > 0) {
     manifest.middleware = middleware;

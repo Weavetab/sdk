@@ -2,9 +2,11 @@ import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 import {
   defineTool,
+  defineCommand,
   defineOverride,
   createMockContext,
   simulateToolCall,
+  simulateCommandCall,
   TabClient,
   DesktopClient,
   runPreflight,
@@ -113,6 +115,53 @@ describe("Weavetab SDK Ecosystem Features", () => {
 
     const targets = await desktop.getTargets("slack");
     assert.equal(targets.length, 1);
+
+    // Matches MCP runtime ctx.desktop.getTargets(port: number)
+    const portTargets = await desktop.getTargets(9229);
+    assert.equal(portTargets.length, 1);
+    assert.equal(portTargets[0].title, "Target at 9229");
+  });
+
+  it("supports storage pruneExpired, list, extension in ToolExecutionContext, and requiresSession: false", async () => {
+    const ctx = createMockContext();
+    await ctx.storage.setWithExpiry("soon", "val", 1);
+    await ctx.storage.setWithExpiry("later", "val2", 60000);
+    await new Promise((r) => setTimeout(r, 10));
+    const pruned = await ctx.storage.pruneExpired();
+    assert.equal(pruned, 1);
+    assert.equal(await ctx.storage.getWithExpiry("later"), "val2");
+
+    await ctx.storage.setJSON("cache.json", { ok: true });
+    const files = await ctx.storage.list();
+    assert.deepEqual(files, ["cache.json"]);
+
+    const apiOnlyTool = defineTool({
+      name: "api_ping",
+      description: "API-only tool",
+      requiresSession: false,
+      schema: { host: z.string() },
+      handler: async ({ host }, toolCtx) => ({
+        host,
+        hasTab: Boolean(toolCtx?.tab),
+        hasSession: Boolean(toolCtx?.session),
+        hasExtension: Boolean(toolCtx?.extension),
+      }),
+    });
+
+    const res = await simulateToolCall(apiOnlyTool, { host: "weavetab.dev" }, ctx);
+    const body = JSON.parse(res.content[0].text);
+    assert.equal(body.host, "weavetab.dev");
+    assert.equal(body.hasTab, false);
+    assert.equal(body.hasSession, false);
+    assert.equal(body.hasExtension, true);
+
+    const cmd = defineCommand({
+      name: "ping",
+      description: "Ping command",
+      handler: async (args, cmdCtx) => ({ ok: true, count: args.count, hasStorage: Boolean(cmdCtx.storage) }),
+    });
+    const cmdRes = await simulateCommandCall(cmd, { count: 3 });
+    assert.deepEqual(cmdRes, { ok: true, count: 3, hasStorage: true });
   });
 
   it("validates defineOverride helper structure", () => {

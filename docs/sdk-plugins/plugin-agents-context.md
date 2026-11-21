@@ -12,7 +12,7 @@ slug: plugin-agents-context
 
 Every Weavetab plugin declares concise, high-density instructions for AI agents. These instructions serve as operational heuristics for AI agents across MCP-enabled environments (Claude, Cursor, Windsurf, Zed, Antigravity).
 
-Instructions are declared directly in `weavetab.json` via the `"instructions"` property (or via `.instructions(...)` on `PluginBuilder`), completely eliminating the need for a separate `AGENTS.md` file. For backward compatibility, legacy plugins bundling an `AGENTS.md` file continue to work as a fallback.
+Instructions are declared directly in `weavetab.json` via the `"instructions"` property (or via `.instructions(...)` on `PluginBuilder` / `definePlugin({ instructions })`, which `weavetab build` syncs into `weavetab.json`). Separate `AGENTS.md` files and the `agentsMd` manifest field are not supported.
 
 To protect AI agents from context window bloat, the SDK and MCP runtime enforce a strict, machine-verified context budget.
 
@@ -41,7 +41,6 @@ Weavetab solves this at the protocol level:
 {
   "$schema": "https://weavetab.dev/schema/plugin.json",
   "name": "weavetab-plugin-sample",
-  "version": "1.0.0",
   "entry": "dist/index.js",
   "instructions": "Always call `sample_check` before modifying state. Prefer CLI command `weavetab plugin use sample dump` for offline inspection.",
   "commands": [
@@ -72,7 +71,8 @@ export default definePlugin({
 ```typescript
 import { PluginBuilder } from "@weavetab/sdk";
 
-export default new PluginBuilder("weavetab-plugin-sample", "1.0.0")
+export default new PluginBuilder("weavetab-plugin-sample")
+  .version("1.0.0")
   .instructions("Always call `sample_check` before modifying state.")
   .build();
 ```
@@ -89,7 +89,7 @@ The SDK audit engine validates instructions against strict boundaries:
 ├──────────────────────────────┬──────────────────────────────┤
 │  Minimum Characters          │  20 characters               │
 │  Maximum Characters          │  3,200 characters            │
-│  Maximum Lines (if AGENTS.md)│  80 lines                    │
+│  Maximum Lines               │  80 lines                    │
 └──────────────────────────────┴──────────────────────────────┘
 ```
 

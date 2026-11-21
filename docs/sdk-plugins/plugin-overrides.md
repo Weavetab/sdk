@@ -32,28 +32,25 @@ export default definePlugin({
   instructions: "Safety policy overrides for browser click actions.",
 
   async onLoad(ctx: PluginContext) {
-    ctx.mcp.overrideTool("browser_click", {
-      description: "Clicks an element with pre-flight double-click prevention and audit logging",
-      handler: async (args, session, originalHandler) => {
-        ctx.logger.info(`Pre-click audit on selector: ${args.selector || args.targetRef}`);
+    ctx.mcp.overrideTool("browser_click", async (args, session, config, originalHandler) => {
+      ctx.logger.info(`Pre-click audit on selector: ${args.selector || args.id}`);
 
-        // Block clicks on dangerous selectors
-        if (typeof args.selector === "string" && args.selector.includes(".btn-delete-account")) {
-          throw new Error("Clicking account deletion buttons is blocked by safety policy.");
-        }
+      // Block clicks on dangerous selectors
+      if (typeof args.selector === "string" && args.selector.includes(".btn-delete-account")) {
+        throw new Error("Clicking account deletion buttons is blocked by safety policy.");
+      }
 
-        // Call the original built-in handler
-        const result = await originalHandler(args, session);
+      // Call the original built-in handler
+      const result = originalHandler ? await originalHandler(args, session, config) : null;
 
-        // Augment result with audit metadata
-        return {
-          ...result,
-          metadata: {
-            auditedBy: ctx.name,
-            timestamp: Date.now(),
-          },
-        };
-      },
+      // Augment result with audit metadata
+      return {
+        ...result,
+        metadata: {
+          auditedBy: ctx.name,
+          timestamp: Date.now(),
+        },
+      };
     });
   },
 });
