@@ -12,7 +12,7 @@ slug: sdk-cli
 
 The `@weavetab/sdk` package provides a command-line interface for scaffolding, building, testing, auditing, and publishing Weavetab plugins.
 
-You can run the CLI via `npx @weavetab/sdk <command>` or `weavetab <command>` when installed globally or in your npm scripts.
+`@weavetab/sdk` provides the `weavetab-sdk` and `weavetab-plugin` binaries. You can run it via `weavetab-sdk <command>`, `npx @weavetab/sdk <command>`, or through `@weavetab/mcp`'s `weavetab <command>` / `weavetab sdk <command>` auto-passthrough when `@weavetab/sdk` is installed locally or globally.
 
 ```bash
 # Common workflow
@@ -135,8 +135,8 @@ npm run release
 
 ---
 
-### `weavetab version`
-Prints the active `@weavetab/sdk` version.
+### `weavetab-sdk version` (or `weavetab sdk version`)
+Prints the active `@weavetab/sdk` version. (`weavetab --version` prints `@weavetab/mcp`.)
 
 ```bash
 weavetab-sdk version
@@ -144,7 +144,7 @@ weavetab-sdk version
 
 ---
 
-### `weavetab config` & `weavetab skills`
+### `weavetab-sdk config` & `weavetab-sdk skills`
 Prints command pointers to `npx -y @weavetab/mcp config` and `npx -y @weavetab/skills@latest`.
 
 ---

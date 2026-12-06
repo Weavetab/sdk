@@ -5,7 +5,7 @@
 <p>Official TypeScript SDK and CLI for extending Weavetab MCP.<br />Build typed tools, middleware hooks, custom commands, and HUD overlays with manifest-enforced permissions.</p>
 
 <p>
-  <a href="https://www.npmjs.com/package/@weavetab/sdk"><img src="https://img.shields.io/badge/version-2.6.4-3b82f6?style=flat-square" alt="version" /></a>
+  <a href="https://www.npmjs.com/package/@weavetab/sdk"><img src="https://img.shields.io/badge/version-2.6.5-3b82f6?style=flat-square" alt="version" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-8b5cf6?style=flat-square" alt="license" /></a>
   <a href="https://github.com/Weavetab/mcp"><img src="https://img.shields.io/badge/MCP-compatible-10b981?style=flat-square" alt="MCP" /></a>
   <img src="https://img.shields.io/badge/Node.js-%3E%3D20.19-green?style=flat-square" alt="Node" />
@@ -27,7 +27,7 @@
 
 `@weavetab/sdk` is the TypeScript toolkit for building plugins on top of the [Weavetab MCP](https://github.com/Weavetab/mcp) runtime. Write tools with Zod, intercept or override any of the 40 built-in browser and Electron tools, persist plugin state in an isolated sandbox, and drive the Chrome extension HUD without hand-writing JSON Schema.
 
-`@weavetab/sdk` tracks `@weavetab/mcp` in 1:1 SemVer lock-step (`v2.6.4`). Declaring `"@weavetab/sdk": "^2.6.4"` in `package.json` defines your plugin's compatible MCP runtime range with no duplicate version fields in `weavetab.json`.
+`@weavetab/sdk` tracks `@weavetab/mcp` in 1:1 SemVer lock-step (`v2.6.5`). Declaring `"@weavetab/sdk": "^2.6.5"` in `package.json` defines your plugin's compatible MCP runtime range with no duplicate version fields in `weavetab.json`.
 
 Built by [Weavetab](https://weavetab.dev), architected by [fy2ne](https://github.com/fy2ne).
 
@@ -302,7 +302,7 @@ test("executes tool in mock context", async () => {
 
 ## CLI Reference
 
-`@weavetab/sdk` ships `weavetab-sdk`, `weavetab-plugin`, and `weavetab` binaries. When `@weavetab/mcp` is installed globally, prefer `weavetab-sdk` (or `npx @weavetab/sdk`) for SDK authoring commands and `weavetab plugin` for MCP runtime management.
+`@weavetab/sdk` ships `weavetab-sdk` and `weavetab-plugin` binaries. `@weavetab/mcp` owns the `weavetab` binary and automatically forwards SDK commands (`weavetab init`, `weavetab build`, `weavetab dev`, `weavetab publish`, or `weavetab sdk <cmd>`) to `@weavetab/sdk` when installed locally or globally.
 
 | Command | Description |
 |---|---|

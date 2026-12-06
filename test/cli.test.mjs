@@ -37,7 +37,7 @@ describe("SDK CLI & Preflight", () => {
   it("prints version and template list cleanly", () => {
     const ver = runCli(["version"], sdkRoot);
     assert.equal(ver.status, 0);
-    assert.match(ver.stdout, /@weavetab\/sdk v2\.6\.4/);
+    assert.match(ver.stdout, /@weavetab\/sdk v2\.6\.5/);
 
     const tpls = runCli(["templates"], sdkRoot);
     assert.equal(tpls.status, 0);
