@@ -27,9 +27,9 @@ Weavetab adheres to a strict Tri-Package Version Lock-Step standard. The core MC
 ┌─────────────────────────────────────────────────────────────┐
 │                      Weavetab Ecosystem                     │
 ├──────────────────────────────┬──────────────────────────────┤
-│  @weavetab/mcp (v2.6.5)      │  Core MCP server & runtime   │
-│  @weavetab/sdk (v2.6.5)      │  Developer authoring toolkit │
-│  @weavetab/skills (v2.6.5)   │  Operational agent recipes   │
+│  @weavetab/mcp (v2.6.6)      │  Core MCP server & runtime   │
+│  @weavetab/sdk (v2.6.6)      │  Developer authoring toolkit │
+│  @weavetab/skills (v2.6.6)   │  Operational agent recipes   │
 └──────────────────────────────┴──────────────────────────────┘
 ```
 
@@ -43,13 +43,13 @@ Add the SDK as a dependency in your plugin repository:
 
 ```bash
 # npm
-npm install @weavetab/sdk@^2.6.5
+npm install @weavetab/sdk@^2.6.6
 
 # pnpm
-pnpm add @weavetab/sdk@^2.6.5
+pnpm add @weavetab/sdk@^2.6.6
 
 # bun
-bun add @weavetab/sdk@^2.6.5
+bun add @weavetab/sdk@^2.6.6
 ```
 
 ---
